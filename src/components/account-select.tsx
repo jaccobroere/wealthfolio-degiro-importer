@@ -18,9 +18,16 @@ export interface AccountSelectProps {
   accounts: AccountOption[];
   accountId: string | null;
   onChange: (accountId: string) => void;
+  /** Test id for the trigger; unique when multiple selects are on screen. */
+  triggerTestId?: string;
 }
 
-export function AccountSelect({ accounts, accountId, onChange }: AccountSelectProps): ReactElement {
+export function AccountSelect({
+  accounts,
+  accountId,
+  onChange,
+  triggerTestId = 'account-select-trigger',
+}: AccountSelectProps): ReactElement {
   if (accounts.length === 0) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="no-accounts">
@@ -36,7 +43,7 @@ export function AccountSelect({ accounts, accountId, onChange }: AccountSelectPr
         Destination account
       </label>
       <Select value={accountId ?? ''} onValueChange={onChange}>
-        <SelectTrigger data-testid="account-select-trigger">
+        <SelectTrigger data-testid={triggerTestId}>
           <SelectValue placeholder="Select an account…" />
         </SelectTrigger>
         <SelectContent>

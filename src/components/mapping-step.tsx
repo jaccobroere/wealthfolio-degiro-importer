@@ -15,11 +15,10 @@
  * current resolutions, and callbacks. The page performs the actual host API
  * calls (searchTicker, getImportMapping) in effects/handlers.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Button, Badge } from '@wealthfolio/ui';
-import { AlertCircle, CheckCircle2, HelpCircle, Search, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, HelpCircle, Search, Loader2, Settings2 } from 'lucide-react';
 import type { SecurityContext, SymbolResolution, UploadSummary } from '../state/import-state';
-import { parseExchangeList } from '../mapping/listing-choice';
 
 /** One ranked search result, as shown for manual confirmation. */
 export interface RankedResultView {
@@ -64,13 +63,10 @@ export interface MappingStepProps {
   rankedResults: Record<string, RankedResultView[]>;
   /** Statement name and traded currency per security. */
   securityContexts: Record<string, SecurityContext>;
-  /** Exchange MICs in order of preference. */
-  preferredExchanges: string[];
-  onSavePreferredExchanges: (exchanges: string[]) => Promise<void>;
   /** Number of mappings this add-on remembers for the account. */
   rememberedCount: number;
-  /** Forget every remembered mapping of this add-on for the account. */
-  onForgetAllMappings: () => Promise<void>;
+  /** Open the top-level mappings & settings panel. */
+  onOpenSettings: () => void;
   /** Persistence failure from the host-owned mapping document. */
   mappingError: string | null;
   /** Whether saved mappings are being loaded. */
@@ -98,10 +94,8 @@ export function MappingStep(props: MappingStepProps): ReactElement {
     searchingFor,
     rankedResults,
     securityContexts,
-    preferredExchanges,
-    onSavePreferredExchanges,
     rememberedCount,
-    onForgetAllMappings,
+    onOpenSettings,
     mappingError,
     loadingMappings,
     acceptingSuggestedMappings,
@@ -128,21 +122,28 @@ export function MappingStep(props: MappingStepProps): ReactElement {
 
       <AccountSelect accounts={accounts} accountId={accountId} onChange={onSelectAccount} />
 
-      {loadingMappings ? (
-        <p className="text-sm text-muted-foreground flex items-center gap-1.5">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading saved mappings…
-        </p>
-      ) : null}
-
-      {accountId && instrumentSymbols.length > 0 ? (
-        <MappingSettings
-          preferredExchanges={preferredExchanges}
-          onSave={onSavePreferredExchanges}
-          rememberedCount={rememberedCount}
-          onForgetAll={onForgetAllMappings}
-          disabled={acceptingSuggestedMappings}
-        />
+      {accountId ? (
+        <div
+          className="rounded-md border border-border p-3 flex flex-wrap items-center justify-between gap-2"
+          data-testid="mapping-settings-summary"
+        >
+          <p className="text-sm text-muted-foreground">
+            {loadingMappings
+              ? 'Loading remembered mappings…'
+              : rememberedCount > 0
+                ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
+                : 'No remembered mappings for this account yet.'}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onOpenSettings}
+            data-testid="manage-mappings-settings"
+          >
+            <Settings2 className="h-4 w-4" />
+            Manage mappings &amp; settings
+          </Button>
+        </div>
       ) : null}
 
       {mappingError ? <p className="text-sm text-destructive">{mappingError}</p> : null}
@@ -416,106 +417,6 @@ function SymbolRow({
           </Button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** Exchange preference and "forget remembered mappings" for the account. */
-function MappingSettings({
-  preferredExchanges,
-  onSave,
-  rememberedCount,
-  onForgetAll,
-  disabled,
-}: {
-  preferredExchanges: string[];
-  onSave: (exchanges: string[]) => Promise<void>;
-  rememberedCount: number;
-  onForgetAll: () => Promise<void>;
-  disabled: boolean;
-}): ReactElement {
-  const [text, setText] = useState(preferredExchanges.join(', '));
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setText(preferredExchanges.join(', ')), [preferredExchanges]);
-  const dirty = parseExchangeList(text).join(',') !== preferredExchanges.join(',');
-
-  return (
-    <div className="rounded-md border border-border p-3 space-y-3" data-testid="mapping-settings">
-      <form
-        className="space-y-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void onSave(parseExchangeList(text));
-        }}
-      >
-        <label className="text-sm font-medium" htmlFor="preferred-exchanges">
-          Preferred exchanges
-        </label>
-        <div className="flex items-center gap-2">
-          <input
-            id="preferred-exchanges"
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm font-mono"
-            data-testid="preferred-exchanges"
-          />
-          <Button type="submit" variant="outline" size="sm" disabled={!dirty || disabled}>
-            Save
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Exchange codes (MIC) in order of preference, e.g. XAMS (Amsterdam), XETR (Xetra), XPAR
-          (Paris), XMIL (Milan), XLON (London). Listings in the currency you traded in always come
-          first. Saved for this account.
-        </p>
-      </form>
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <p className="text-xs text-muted-foreground flex-1">
-          {rememberedCount > 0
-            ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
-            : 'No remembered mappings for this account.'}
-        </p>
-        {confirming ? (
-          <>
-            <span className="text-xs">Forget all {rememberedCount} for this account?</span>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy || disabled}
-              onClick={() => {
-                setBusy(true);
-                onForgetAll()
-                  .catch(() => {
-                    // Nothing changed; the button can be used again.
-                  })
-                  .finally(() => {
-                    setBusy(false);
-                    setConfirming(false);
-                  });
-              }}
-              data-testid="confirm-forget-all-mappings"
-            >
-              Forget all
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={rememberedCount === 0 || disabled}
-            onClick={() => setConfirming(true)}
-            data-testid="forget-all-mappings"
-          >
-            Forget remembered mappings
-          </Button>
-        )}
-      </div>
     </div>
   );
 }

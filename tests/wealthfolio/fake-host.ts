@@ -32,6 +32,8 @@ export interface FakeHostOptions {
   searchResults?: Record<string, SymbolSearchResult[]>;
   /** Saved import mapping returned by `getImportMapping`. */
   importMapping?: ImportMappingData;
+  /** When set, `getImportMapping` throws this error instead of resolving. */
+  getImportMappingError?: Error;
   /** When set, `saveMany` throws this error instead of resolving. */
   saveManyError?: Error;
   /** When set, the supported import endpoint rejects before returning a result. */
@@ -356,6 +358,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
       _accountId: string,
       _contextKind?: string,
     ): Promise<ImportMappingData> => {
+      if (options.getImportMappingError) throw options.getImportMappingError;
       return (
         savedMapping ??
         options.importMapping ?? {

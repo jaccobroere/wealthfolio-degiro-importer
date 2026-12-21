@@ -18,13 +18,22 @@
  * import call. Upload, mapping, review, and reconciliation never write.
  */
 import { useCallback, useEffect, useMemo, useReducer, useState, type ReactElement } from 'react';
-import type { AddonContext, AddonRouteLocation, SymbolSearchResult } from '@wealthfolio/addon-sdk';
+import type {
+  AddonContext,
+  AddonRouteLocation,
+  ImportMappingData,
+  SymbolSearchResult,
+} from '@wealthfolio/addon-sdk';
+
+import { Button } from '@wealthfolio/ui';
 
 import { UploadStep } from '../components/upload-step';
 import { MappingStep } from '../components/mapping-step';
+import { MappingSettingsPanel } from '../components/mapping-settings-panel';
 import { ReviewStep } from '../components/review-step';
 import { ReconciliationPanel } from '../components/reconciliation-panel';
 import { ImportResult } from '../components/import-result';
+import { Settings2 } from 'lucide-react';
 import {
   initialImportState,
   importReducer,
@@ -88,11 +97,15 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   const [preferredExchanges, setPreferredExchanges] = useState<string[]>([
     ...DEFAULT_PREFERRED_EXCHANGES,
   ]);
-  const [rememberedCount, setRememberedCount] = useState(0);
+  /** Persisted mappings for the selected account, keyed by source ISIN/ticker. */
+  const [savedMappings, setSavedMappings] = useState<Record<string, CanonicalIdentity>>({});
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [loadingMappings, setLoadingMappings] = useState(false);
+  const [mappingsLoadError, setMappingsLoadError] = useState<string | null>(null);
   const [acceptingSuggestedMappings, setAcceptingSuggestedMappings] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [mappingError, setMappingError] = useState<string | null>(null);
+  const rememberedCount = Object.keys(savedMappings).length;
   const mappingPersistence = useMemo(
     () => (ctx ? new MappingPersistence(ctx.api, IMPORTER_ID) : null),
     [ctx],
@@ -149,7 +162,8 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
       .then(async (mapping) => {
         if (cancelled) return;
         const saved = readSavedMappings(mapping);
-        setRememberedCount(countSavedMappings(mapping));
+        setSavedMappings(Object.fromEntries(saved));
+        setMappingsLoadError(null);
         setPreferredExchanges(readPreferredExchanges(mapping) ?? [...DEFAULT_PREFERRED_EXCHANGES]);
         const resolutions: Record<string, SymbolResolution> = {};
         for (const sym of state.instrumentSymbols) {
@@ -179,7 +193,12 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
         if (!cancelled) dispatch({ type: 'SYMBOL_RESOLUTIONS', resolutions });
       })
       .catch(() => {
-        // Non-fatal: all symbols stay pending.
+        if (cancelled) return;
+        // Non-fatal: all symbols stay pending, and the settings panel says why
+        // no remembered mappings are shown.
+        setMappingsLoadError(
+          'Wealthfolio could not load the remembered mappings for this account.',
+        );
       })
       .finally(() => {
         if (!cancelled) setLoadingMappings(false);
@@ -256,6 +275,17 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     dispatch({ type: 'UPLOAD_SUCCESS', pipeline, summary });
   }
 
+  /** Change the selected account and clear the previous account's state. */
+  function handleSelectAccount(accountId: string): void {
+    if (accountId !== state.accountId) {
+      setSavedMappings({});
+      setMappingsLoadError(null);
+      setMappingError(null);
+      setPreferredExchanges([...DEFAULT_PREFERRED_EXCHANGES]);
+    }
+    dispatch({ type: 'SELECT_ACCOUNT', accountId });
+  }
+
   /** Rank one security's raw results with the current preferences. */
   function rankFor(sym: string): RankedResultView[] {
     const raw = rawResults[sym];
@@ -296,6 +326,9 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     search
       .then((raw) => {
         setRawResults((prev) => ({ ...prev, [sourceTickerOrIsin]: raw }));
+        // A saved mapping outside the current statement is only being edited
+        // from the settings panel; it does not own a wizard resolution.
+        if (!state.instrumentSymbols.includes(sourceTickerOrIsin)) return;
         // A confirmed mapping stays until the reviewer picks another listing.
         if (state.symbolResolutions[sourceTickerOrIsin]?.status === 'resolved') return;
         dispatch({
@@ -310,6 +343,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
         });
       })
       .catch(() => {
+        if (!state.instrumentSymbols.includes(sourceTickerOrIsin)) return;
         dispatch({
           type: 'RESOLVE_SYMBOL',
           sourceTickerOrIsin,
@@ -325,7 +359,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     void mappingPersistence
       .update(state.accountId, (mapping) => withSavedMapping(mapping, sourceTickerOrIsin, identity))
       .then((updated) => {
-        setRememberedCount(countSavedMappings(updated));
+        setSavedMappings(savedMappingsRecord(updated));
       })
       .catch(() => {
         setMappingError('Wealthfolio could not save this mapping. It applies only to this import.');
@@ -354,13 +388,69 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
       const updated = await mappingPersistence.update(state.accountId, (mapping) =>
         withoutSavedMapping(mapping, sourceTickerOrIsin),
       );
-      setRememberedCount(countSavedMappings(updated));
+      setSavedMappings(savedMappingsRecord(updated));
       dispatch({
         type: 'RESOLVE_SYMBOL',
         sourceTickerOrIsin,
         resolution: { status: 'pending' },
       });
       handleSearchSymbol(sourceTickerOrIsin);
+    } catch {
+      setMappingError('Wealthfolio could not remove the remembered mapping. Try again.');
+    }
+  }
+
+  /** Replace a remembered mapping from the settings panel (CSV or not). */
+  async function handleChangeSavedMapping(
+    sourceTickerOrIsin: string,
+    resultIndex: number,
+  ): Promise<void> {
+    const view = rankedResults[sourceTickerOrIsin]?.[resultIndex];
+    if (!view || !mappingPersistence || !state.accountId) return;
+    const identity = viewToIdentity(view);
+    setMappingError(null);
+    if (state.instrumentSymbols.includes(sourceTickerOrIsin)) {
+      dispatch({
+        type: 'RESOLVE_SYMBOL',
+        sourceTickerOrIsin,
+        resolution: {
+          status: 'resolved',
+          mapping: toResolvedMapping(sourceTickerOrIsin, identity, false),
+        },
+      });
+    }
+    try {
+      const updated = await mappingPersistence.update(state.accountId, (mapping) =>
+        withSavedMapping(mapping, sourceTickerOrIsin, identity),
+      );
+      setSavedMappings(savedMappingsRecord(updated));
+    } catch {
+      setMappingError('Wealthfolio could not save this mapping. It applies only to this import.');
+    }
+  }
+
+  /** Remove one remembered mapping from the settings panel. */
+  async function handleRemoveSavedMapping(sourceTickerOrIsin: string): Promise<void> {
+    if (!mappingPersistence || !state.accountId) return;
+    setMappingError(null);
+    try {
+      const updated = await mappingPersistence.update(state.accountId, (mapping) =>
+        withoutSavedMapping(mapping, sourceTickerOrIsin),
+      );
+      setSavedMappings(savedMappingsRecord(updated));
+      setRawResults((prev) => {
+        if (!(sourceTickerOrIsin in prev)) return prev;
+        const next = { ...prev };
+        delete next[sourceTickerOrIsin];
+        return next;
+      });
+      if (state.instrumentSymbols.includes(sourceTickerOrIsin)) {
+        dispatch({
+          type: 'RESOLVE_SYMBOL',
+          sourceTickerOrIsin,
+          resolution: { status: 'pending' },
+        });
+      }
     } catch {
       setMappingError('Wealthfolio could not remove the remembered mapping. Try again.');
     }
@@ -382,7 +472,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
         setMappingError('Wealthfolio did not clear the remembered mappings. Nothing was reset.');
         return;
       }
-      setRememberedCount(0);
+      setSavedMappings({});
       setRawResults({});
       const resolutions: Record<string, SymbolResolution> = {};
       for (const sym of state.instrumentSymbols) resolutions[sym] = { status: 'pending' };
@@ -463,7 +553,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
               mapping,
             ),
           );
-          setRememberedCount(countSavedMappings(updated));
+          setSavedMappings(savedMappingsRecord(updated));
         } catch {
           setMappingError(
             'Wealthfolio could not save the suggested mappings. They apply only to this import.',
@@ -535,12 +625,48 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   // Render the stepper + current step.
   return (
     <div className="degiro-importer max-w-4xl mx-auto p-6 space-y-6">
-      <div>
-        <h1 className="text-xl font-bold">DEGIRO Importer</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Import DEGIRO account-statement CSV exports with symbol review and duplicate-safe writes.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold">DEGIRO Importer</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Import DEGIRO account-statement CSV exports with symbol review and duplicate-safe
+            writes.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setSettingsOpen((open) => !open)}
+          aria-expanded={settingsOpen}
+          aria-controls="mappings-settings-panel"
+          disabled={!ctx}
+          data-testid="mappings-settings-toggle"
+        >
+          <Settings2 className="h-4 w-4" />
+          Mappings &amp; settings
+        </Button>
       </div>
+
+      {settingsOpen && ctx ? (
+        <MappingSettingsPanel
+          accounts={state.accounts}
+          accountId={state.accountId}
+          onSelectAccount={handleSelectAccount}
+          savedMappings={savedMappings}
+          loadingMappings={loadingMappings}
+          loadError={mappingsLoadError}
+          mappingError={mappingError}
+          preferredExchanges={preferredExchanges}
+          onSavePreferredExchanges={handleSavePreferredExchanges}
+          onForgetAllMappings={handleForgetAllMappings}
+          searchingFor={searchingFor}
+          rankedResults={rankedResults}
+          onSearchMapping={handleSearchSymbol}
+          onChangeMapping={handleChangeSavedMapping}
+          onRemoveMapping={handleRemoveSavedMapping}
+          onClose={() => setSettingsOpen(false)}
+        />
+      ) : null}
 
       <Stepper step={state.step} />
 
@@ -563,7 +689,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           uploadSummary={state.uploadSummary!}
           accounts={state.accounts}
           accountId={state.accountId}
-          onSelectAccount={(id) => dispatch({ type: 'SELECT_ACCOUNT', accountId: id })}
+          onSelectAccount={handleSelectAccount}
           instrumentSymbols={state.instrumentSymbols}
           symbolResolutions={state.symbolResolutions}
           onSearchSymbol={handleSearchSymbol}
@@ -573,11 +699,9 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           searchingFor={searchingFor}
           rankedResults={rankedResults}
           securityContexts={contexts}
-          preferredExchanges={preferredExchanges}
-          onSavePreferredExchanges={handleSavePreferredExchanges}
           rememberedCount={rememberedCount}
-          onForgetAllMappings={handleForgetAllMappings}
-          mappingError={mappingError}
+          onOpenSettings={() => setSettingsOpen(true)}
+          mappingError={settingsOpen ? null : mappingError}
           loadingMappings={loadingMappings}
           acceptingSuggestedMappings={acceptingSuggestedMappings}
           onContinue={() => dispatch({ type: 'GOTO_STEP', step: 'review' })}
@@ -635,7 +759,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
             if (!state.accountId) return;
             // Re-selecting the account clears the reviewed mappings and
             // acknowledgement, then re-verifies every remembered mapping.
-            dispatch({ type: 'SELECT_ACCOUNT', accountId: state.accountId });
+            handleSelectAccount(state.accountId);
             dispatch({ type: 'GOTO_STEP', step: 'mapping' });
           }}
         />
@@ -648,6 +772,11 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
 interface RawSearch {
   results: SymbolSearchResult[];
   anchorName?: string;
+}
+
+/** Persisted mapping document → savedMappings React record. */
+function savedMappingsRecord(mapping: ImportMappingData): Record<string, CanonicalIdentity> {
+  return Object.fromEntries(readSavedMappings(mapping));
 }
 
 const ISIN_PATTERN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
