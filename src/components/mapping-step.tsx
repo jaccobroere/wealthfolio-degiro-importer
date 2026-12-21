@@ -57,10 +57,12 @@ export interface MappingStepProps {
   onForgetSavedMapping: (sourceTickerOrIsin: string) => void;
   /** Accept the suggested listing for every unresolved security. */
   onAcceptAllSuggested: () => Promise<void>;
-  /** Whether a search is in progress for a symbol. */
-  searchingFor: string | null;
+  /** Whether a search is in progress, keyed by security source key. */
+  searchingSources: Record<string, boolean>;
   /** Ranked search results per security. */
   rankedResults: Record<string, RankedResultView[]>;
+  /** Search failures per security. */
+  searchErrors: Record<string, string>;
   /** Statement name and traded currency per security. */
   securityContexts: Record<string, SecurityContext>;
   /** Number of mappings this add-on remembers for the account. */
@@ -71,6 +73,10 @@ export interface MappingStepProps {
   mappingError: string | null;
   /** Whether saved mappings are being loaded. */
   loadingMappings: boolean;
+  /** Failure loading the account's mapping document, if any. */
+  mappingsLoadError: string | null;
+  /** Retry loading the account's mapping document. */
+  onRetryLoadMappings: () => void;
   /** Whether the one-result bulk acceptance is in progress. */
   acceptingSuggestedMappings: boolean;
   /** Continue to review (only enabled when all symbols resolved). */
@@ -91,13 +97,16 @@ export function MappingStep(props: MappingStepProps): ReactElement {
     onConfirmSymbol,
     onForgetSavedMapping,
     onAcceptAllSuggested,
-    searchingFor,
+    searchingSources,
     rankedResults,
+    searchErrors,
     securityContexts,
     rememberedCount,
     onOpenSettings,
     mappingError,
     loadingMappings,
+    mappingsLoadError,
+    onRetryLoadMappings,
     acceptingSuggestedMappings,
     onContinue,
     onBack,
@@ -124,29 +133,71 @@ export function MappingStep(props: MappingStepProps): ReactElement {
 
       {accountId ? (
         <div
-          className="rounded-md border border-border p-3 flex flex-wrap items-center justify-between gap-2"
+          className="rounded-md border border-border p-3 space-y-2"
           data-testid="mapping-settings-summary"
         >
-          <p className="text-sm text-muted-foreground">
-            {loadingMappings
-              ? 'Loading remembered mappings…'
-              : rememberedCount > 0
-                ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
-                : 'No remembered mappings for this account yet.'}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onOpenSettings}
-            data-testid="manage-mappings-settings"
-          >
-            <Settings2 className="h-4 w-4" />
-            Manage mappings &amp; settings
-          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {loadingMappings ? (
+              <p
+                className="text-sm text-muted-foreground flex items-center gap-1.5"
+                role="status"
+                aria-live="polite"
+                data-testid="mapping-settings-loading"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading remembered mappings…
+              </p>
+            ) : mappingsLoadError ? (
+              <div className="space-y-1.5">
+                <p
+                  className="text-sm text-destructive flex items-start gap-1.5"
+                  role="alert"
+                  data-testid="mapping-load-error"
+                >
+                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                  {mappingsLoadError}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetryLoadMappings}
+                  disabled={loadingMappings}
+                  data-testid="retry-load-mappings-summary"
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {rememberedCount > 0
+                  ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
+                  : 'No remembered mappings for this account yet.'}
+              </p>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenSettings}
+              aria-controls="mappings-settings-panel"
+              data-testid="manage-mappings-settings"
+            >
+              <Settings2 className="h-4 w-4" />
+              Manage mappings &amp; settings
+            </Button>
+          </div>
         </div>
       ) : null}
 
-      {mappingError ? <p className="text-sm text-destructive">{mappingError}</p> : null}
+      {mappingError ? (
+        <p
+          className="text-sm text-destructive flex items-start gap-1.5"
+          role="alert"
+          data-testid="mapping-error"
+        >
+          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+          {mappingError}
+        </p>
+      ) : null}
 
       {accountId && instrumentSymbols.length > 0 ? (
         <div className="space-y-3">
@@ -181,7 +232,8 @@ export function MappingStep(props: MappingStepProps): ReactElement {
                 onSearch={(query) => onSearchSymbol(sym, query)}
                 onConfirm={(idx) => onConfirmSymbol(sym, idx)}
                 onForgetSavedMapping={() => onForgetSavedMapping(sym)}
-                searching={searchingFor === sym || acceptingSuggestedMappings}
+                searching={!!searchingSources[sym] || acceptingSuggestedMappings}
+                searchError={searchErrors[sym] ?? null}
                 searchResults={rankedResults[sym] ?? null}
               />
             ))}
@@ -261,6 +313,7 @@ interface SymbolRowProps {
   onConfirm: (resultIndex: number) => void;
   onForgetSavedMapping: () => void;
   searching: boolean;
+  searchError: string | null;
   searchResults: RankedResultView[] | null;
 }
 
@@ -272,6 +325,7 @@ function SymbolRow({
   onConfirm,
   onForgetSavedMapping,
   searching,
+  searchError,
   searchResults,
 }: SymbolRowProps): ReactElement {
   const [showResults, setShowResults] = useState(false);
@@ -324,6 +378,7 @@ function SymbolRow({
           className="flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (searching) return;
             if (query.trim()) onSearch(query.trim());
           }}
         >
@@ -331,8 +386,9 @@ function SymbolRow({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            disabled={searching}
             placeholder="Search another ticker or name, e.g. IWDA.AS"
-            className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm"
+            className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
             aria-label={`Custom search for ${symbol}`}
             data-testid={`custom-query-${symbol}`}
           />
@@ -348,7 +404,25 @@ function SymbolRow({
         </form>
       ) : null}
 
-      {open && hasResults ? (
+      {open && searching ? (
+        <p
+          className="text-xs text-muted-foreground flex items-center gap-1.5"
+          role="status"
+          aria-live="polite"
+          data-testid={`searching-${symbol}`}
+        >
+          <Loader2 className="h-3 w-3 animate-spin" />
+          Searching listings…
+        </p>
+      ) : null}
+
+      {open && !searching && searchError ? (
+        <p className="text-xs text-destructive" role="alert" data-testid={`search-error-${symbol}`}>
+          {searchError}
+        </p>
+      ) : null}
+
+      {open && !searchError && hasResults ? (
         <div className="space-y-1" data-testid={`search-results-${symbol}`}>
           <p className="text-xs text-muted-foreground">
             {searchResults.length} listing(s), best match first — select the one you hold:
@@ -389,7 +463,7 @@ function SymbolRow({
         </div>
       ) : null}
 
-      {open && searchResults && searchResults.length === 0 ? (
+      {open && !searching && !searchError && searchResults && searchResults.length === 0 ? (
         <p className="text-xs text-destructive" data-testid={`no-results-${symbol}`}>
           No results found. Try another ticker or the name above.
         </p>

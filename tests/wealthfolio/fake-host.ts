@@ -32,8 +32,40 @@ export interface FakeHostOptions {
   searchResults?: Record<string, SymbolSearchResult[]>;
   /** Saved import mapping returned by `getImportMapping`. */
   importMapping?: ImportMappingData;
+  /** Per-account saved import mappings returned by `getImportMapping`. */
+  importMappings?: Record<string, ImportMappingData>;
   /** When set, `getImportMapping` throws this error instead of resolving. */
   getImportMappingError?: Error;
+  /** Number of `getImportMapping` calls that fail when `getImportMappingError`
+   * is set (default: all calls). */
+  getImportMappingErrorCount?: number;
+  /** Optional hook wrapping `getImportMapping`; call `fallback()` for the
+   * normal in-memory document behavior (useful for deferred responses). */
+  getImportMapping?: (
+    accountId: string,
+    contextKind: string | undefined,
+    callIndex: number,
+    fallback: () => Promise<ImportMappingData>,
+  ) => Promise<ImportMappingData> | ImportMappingData;
+  /** When set, `saveImportMapping` throws this error instead of resolving. */
+  saveImportMappingError?: Error;
+  /** Number of `saveImportMapping` calls that fail when
+   * `saveImportMappingError` is set (default: all calls). */
+  saveImportMappingErrorCount?: number;
+  /** Optional hook wrapping `saveImportMapping`; call `fallback()` for the
+   * normal in-memory document behavior (useful for deferred responses). */
+  saveImportMapping?: (
+    mapping: ImportMappingData,
+    callIndex: number,
+    fallback: () => Promise<ImportMappingData>,
+  ) => Promise<ImportMappingData> | ImportMappingData;
+  /** Optional hook wrapping `market.searchTicker`; call `fallback()` for the
+   * configured `searchResults` behavior. May reject or defer the response. */
+  searchTicker?: (
+    query: string,
+    callIndex: number,
+    fallback: () => Promise<SymbolSearchResult[]>,
+  ) => Promise<SymbolSearchResult[]> | SymbolSearchResult[];
   /** When set, `saveMany` throws this error instead of resolving. */
   saveManyError?: Error;
   /** When set, the supported import endpoint rejects before returning a result. */
@@ -92,6 +124,14 @@ export interface FakeHost {
   storedActivities: ActivityDetails[];
   /** The last mapping passed to `saveImportMapping`. */
   savedMapping: ImportMappingData | undefined;
+  /** Every mapping passed to `saveImportMapping`, in call order. */
+  saveImportMappingCalls: ImportMappingData[];
+  /** Every `getImportMapping` request, in call order. */
+  getImportMappingCalls: { accountId: string; contextKind?: string }[];
+  /** Every `market.searchTicker` query, in call order. */
+  searchTickerCalls: string[];
+  /** The currently stored mapping document for one account, if any. */
+  savedMappingFor: (accountId: string) => ImportMappingData | undefined;
   /** Securities currently known to the host. */
   assets: FakeAsset[];
 }
@@ -158,6 +198,23 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
   let assetCounter = 1;
   let savedMapping: ImportMappingData | undefined;
   let idCounter = 1000;
+  const mappingDocuments = new Map<string, ImportMappingData>();
+  for (const [accountId, mapping] of Object.entries(options.importMappings ?? {})) {
+    mappingDocuments.set(accountId, mapping);
+  }
+  const saveImportMappingCalls: ImportMappingData[] = [];
+  const getImportMappingCalls: { accountId: string; contextKind?: string }[] = [];
+  const searchTickerCalls: string[] = [];
+  let getImportMappingCallCount = 0;
+  let saveImportMappingCallCount = 0;
+  let searchTickerCallCount = 0;
+  const emptyMapping = (accountId: string): ImportMappingData => ({
+    accountId,
+    fieldMappings: {},
+    activityMappings: {},
+    symbolMappings: {},
+    accountMappings: {},
+  });
 
   const activities = {
     getAll: async (accountId?: string): Promise<ActivityDetails[]> => {
@@ -355,30 +412,62 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
       return options.checkImportTransform?.(checked) ?? checked;
     },
     getImportMapping: async (
-      _accountId: string,
-      _contextKind?: string,
+      accountId: string,
+      contextKind?: string,
     ): Promise<ImportMappingData> => {
-      if (options.getImportMappingError) throw options.getImportMappingError;
-      return (
-        savedMapping ??
-        options.importMapping ?? {
-          accountId: _accountId,
-          fieldMappings: {},
-          activityMappings: {},
-          symbolMappings: {},
-          accountMappings: {},
-        }
-      );
+      getImportMappingCallCount += 1;
+      getImportMappingCalls.push({
+        accountId,
+        ...(contextKind ? { contextKind } : {}),
+      });
+      if (
+        options.getImportMappingError &&
+        getImportMappingCallCount <=
+          (options.getImportMappingErrorCount ?? Number.POSITIVE_INFINITY)
+      ) {
+        throw options.getImportMappingError;
+      }
+      const fallback = async (): Promise<ImportMappingData> =>
+        mappingDocuments.get(accountId) ?? options.importMapping ?? emptyMapping(accountId);
+      return options.getImportMapping
+        ? await options.getImportMapping(
+            accountId,
+            contextKind,
+            getImportMappingCallCount,
+            fallback,
+          )
+        : fallback();
     },
     saveImportMapping: async (mapping: ImportMappingData): Promise<ImportMappingData> => {
-      savedMapping = mapping;
-      return mapping;
+      saveImportMappingCallCount += 1;
+      saveImportMappingCalls.push(mapping);
+      if (
+        options.saveImportMappingError &&
+        saveImportMappingCallCount <=
+          (options.saveImportMappingErrorCount ?? Number.POSITIVE_INFINITY)
+      ) {
+        throw options.saveImportMappingError;
+      }
+      const fallback = async (): Promise<ImportMappingData> => {
+        mappingDocuments.set(mapping.accountId, mapping);
+        savedMapping = mapping;
+        return mapping;
+      };
+      return options.saveImportMapping
+        ? await options.saveImportMapping(mapping, saveImportMappingCallCount, fallback)
+        : fallback();
     },
   };
 
   const market = {
     searchTicker: async (query: string): Promise<SymbolSearchResult[]> => {
-      return options.searchResults?.[query] ?? [];
+      searchTickerCallCount += 1;
+      searchTickerCalls.push(query);
+      const fallback = async (): Promise<SymbolSearchResult[]> =>
+        options.searchResults?.[query] ?? [];
+      return options.searchTicker
+        ? await options.searchTicker(query, searchTickerCallCount, fallback)
+        : fallback();
     },
     syncHistory: async () => {},
     sync: async () => {},
@@ -422,6 +511,10 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     checkImportCalls,
     storedActivities,
     assets,
+    saveImportMappingCalls,
+    getImportMappingCalls,
+    searchTickerCalls,
+    savedMappingFor: (accountId: string) => mappingDocuments.get(accountId),
     get savedMapping() {
       return savedMapping;
     },

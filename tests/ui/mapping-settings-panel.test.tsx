@@ -121,7 +121,7 @@ describe('DEGIRO mappings & settings panel', () => {
       expect(oldRow.textContent).toContain('MUTUALFUND');
       expect(screen.getByTestId('saved-mapping-IE00B3RBWM25').textContent).toContain('VWCE');
       expect(host.savedMapping).toBeUndefined();
-      expect(host.saveManyCalls).toHaveLength(0);
+      expect(host.saveImportMappingCalls).toHaveLength(0);
     } finally {
       reader.restore();
     }
@@ -248,6 +248,7 @@ describe('DEGIRO mappings & settings panel', () => {
       expect(row).toBeTruthy();
 
       await user.click(screen.getByTestId('remove-saved-mapping-IE00B3RBWM25'));
+      await user.click(screen.getByTestId('confirm-remove-saved-mapping-IE00B3RBWM25'));
 
       await waitFor(() => {
         expect(Object.keys(host.savedMapping?.symbolMappings ?? {}).sort()).toEqual([
@@ -407,6 +408,7 @@ describe('DEGIRO mappings & settings panel', () => {
       await user.click(screen.getByTestId('manage-mappings-settings'));
       await screen.findByTestId('saved-mapping-IE00B4L5Y983');
       await user.click(screen.getByTestId('remove-saved-mapping-IE00B4L5Y983'));
+      await user.click(screen.getByTestId('confirm-remove-saved-mapping-IE00B4L5Y983'));
 
       await waitFor(() => {
         expect(continueButton.disabled).toBe(true);

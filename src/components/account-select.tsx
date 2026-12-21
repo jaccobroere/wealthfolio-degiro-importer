@@ -4,7 +4,7 @@
  * Renders the destination account dropdown from `ctx.api.accounts.getAll()`.
  * Pure presentational — receives accounts + selected id + onChange.
  */
-import type { ReactElement } from 'react';
+import { useId, type ReactElement } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@wealthfolio/ui';
 import { Landmark } from 'lucide-react';
 
@@ -18,6 +18,10 @@ export interface AccountSelectProps {
   accounts: AccountOption[];
   accountId: string | null;
   onChange: (accountId: string) => void;
+  /** Accessible label; defaults to the mapping step's "Destination account". */
+  label?: string;
+  /** Disable changing the selection while a bulk action is in progress. */
+  disabled?: boolean;
   /** Test id for the trigger; unique when multiple selects are on screen. */
   triggerTestId?: string;
 }
@@ -26,8 +30,12 @@ export function AccountSelect({
   accounts,
   accountId,
   onChange,
+  label = 'Destination account',
+  disabled = false,
   triggerTestId = 'account-select-trigger',
 }: AccountSelectProps): ReactElement {
+  const selectId = useId();
+
   if (accounts.length === 0) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="no-accounts">
@@ -38,12 +46,12 @@ export function AccountSelect({
 
   return (
     <div className="space-y-2">
-      <label className="text-sm font-medium flex items-center gap-1.5">
+      <label className="text-sm font-medium flex items-center gap-1.5" htmlFor={selectId}>
         <Landmark className="h-4 w-4" />
-        Destination account
+        {label}
       </label>
-      <Select value={accountId ?? ''} onValueChange={onChange}>
-        <SelectTrigger data-testid={triggerTestId}>
+      <Select value={accountId ?? ''} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger id={selectId} data-testid={triggerTestId} disabled={disabled}>
           <SelectValue placeholder="Select an account…" />
         </SelectTrigger>
         <SelectContent>

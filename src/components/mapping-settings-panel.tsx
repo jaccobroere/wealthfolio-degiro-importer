@@ -10,7 +10,7 @@
  * Presentational: every host API call and persistence operation is performed
  * by callbacks supplied by the page. No browser storage is used.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Badge, Button } from '@wealthfolio/ui';
 import { AlertCircle, ArrowRight, Loader2, Search, Settings2, Trash2, X } from 'lucide-react';
 
@@ -28,21 +28,30 @@ export interface MappingSettingsPanelProps {
   loadingMappings: boolean;
   /** Failure loading the account's mapping document, if any. */
   loadError: string | null;
+  /** Retry loading the selected account's mapping document. */
+  onRetryLoadMappings: () => void;
   /** Failure saving a mapping/settings change, if any. */
   mappingError: string | null;
   preferredExchanges: string[];
   onSavePreferredExchanges: (exchanges: string[]) => Promise<void>;
   onForgetAllMappings: () => Promise<void>;
-  /** Source key currently being searched, if any. */
-  searchingFor: string | null;
+  /** Source keys currently being searched. */
+  searchingSources: Record<string, boolean>;
   /** Ranked search results per source key. */
   rankedResults: Record<string, RankedResultView[]>;
+  /** Search failures per source key. */
+  searchErrors: Record<string, string>;
   /** Broad search when no query is given, else an exact search for the query. */
   onSearchMapping: (sourceTickerOrIsin: string, query?: string) => void;
-  /** Replace a saved mapping with one ranked result and persist it. */
-  onChangeMapping: (sourceTickerOrIsin: string, resultIndex: number) => Promise<void>;
+  /** Replace a saved mapping with one ranked result and persist it. Returns
+   * whether persistence succeeded. */
+  onChangeMapping: (sourceTickerOrIsin: string, resultIndex: number) => Promise<boolean>;
   /** Remove one saved mapping and persist the change. */
   onRemoveMapping: (sourceTickerOrIsin: string) => Promise<void>;
+  /** Disable edits while a bulk action or import is in progress. */
+  disabled?: boolean;
+  /** Bump to move focus back to the panel heading (e.g. "Manage" clicked again). */
+  focusRequest?: number;
   onClose: () => void;
 }
 
@@ -53,32 +62,49 @@ export function MappingSettingsPanel({
   savedMappings,
   loadingMappings,
   loadError,
+  onRetryLoadMappings,
   mappingError,
   preferredExchanges,
   onSavePreferredExchanges,
   onForgetAllMappings,
-  searchingFor,
+  searchingSources,
   rankedResults,
+  searchErrors,
   onSearchMapping,
   onChangeMapping,
   onRemoveMapping,
+  disabled = false,
+  focusRequest,
   onClose,
 }: MappingSettingsPanelProps): ReactElement {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [focusRequest]);
+
   const entries = Object.entries(savedMappings).sort(([left], [right]) =>
     left.localeCompare(right),
   );
   const rememberedCount = entries.length;
+  const accountKey = accountId ?? 'no-account';
+  const panelDisabled = disabled || loadingMappings;
 
   return (
     <section
       id="mappings-settings-panel"
       className="rounded-md border border-border p-4 space-y-4"
       aria-label="Mappings and settings"
+      aria-busy={panelDisabled}
       data-testid="mappings-settings-panel"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold flex items-center gap-1.5">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-base font-semibold flex items-center gap-1.5 outline-none"
+            data-testid="mappings-settings-heading"
+          >
             <Settings2 className="h-4 w-4" />
             Mappings &amp; settings
           </h2>
@@ -102,22 +128,37 @@ export function MappingSettingsPanel({
         accounts={accounts}
         accountId={accountId}
         onChange={onSelectAccount}
+        label="Account for mappings & settings"
+        disabled={disabled}
         triggerTestId="settings-account-select-trigger"
       />
 
       {loadError ? (
-        <p
-          className="text-sm text-destructive flex items-start gap-1.5"
-          data-testid="settings-load-error"
-        >
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          {loadError}
-        </p>
+        <div className="space-y-1.5" data-testid="settings-load-error-block">
+          <p
+            className="text-sm text-destructive flex items-start gap-1.5"
+            role="alert"
+            data-testid="settings-load-error"
+          >
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            {loadError}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onRetryLoadMappings}
+            disabled={loadingMappings || disabled}
+            data-testid="retry-load-mappings"
+          >
+            Retry
+          </Button>
+        </div>
       ) : null}
 
       {mappingError ? (
         <p
           className="text-sm text-destructive flex items-start gap-1.5"
+          role="alert"
           data-testid="settings-save-error"
         >
           <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
@@ -144,6 +185,8 @@ export function MappingSettingsPanel({
         {accountId && loadingMappings ? (
           <p
             className="text-sm text-muted-foreground flex items-center gap-1.5"
+            role="status"
+            aria-live="polite"
             data-testid="saved-mappings-loading"
           >
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -151,21 +194,23 @@ export function MappingSettingsPanel({
           </p>
         ) : null}
 
-        {accountId && !loadingMappings && entries.length === 0 ? (
+        {accountId && !loadingMappings && !loadError && entries.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="saved-mappings-empty">
             No remembered mappings for this account.
           </p>
         ) : null}
 
-        {accountId && entries.length > 0 ? (
+        {accountId && !loadingMappings && !loadError && entries.length > 0 ? (
           <div className="space-y-2" data-testid="saved-mappings-list">
             {entries.map(([source, identity]) => (
               <SavedMappingRow
-                key={source}
+                key={`${accountKey}:${source}`}
                 source={source}
                 identity={identity}
-                searching={searchingFor === source}
+                searching={!!searchingSources[source]}
+                searchError={searchErrors[source] ?? null}
                 searchResults={rankedResults[source] ?? null}
+                disabled={disabled}
                 onSearch={(query) => onSearchMapping(source, query)}
                 onChange={(resultIndex) => onChangeMapping(source, resultIndex)}
                 onRemove={() => onRemoveMapping(source)}
@@ -176,15 +221,18 @@ export function MappingSettingsPanel({
       </div>
 
       <PreferredExchangesForm
+        key={`${accountKey}:preferred-exchanges`}
         preferredExchanges={preferredExchanges}
+        accountSelected={!!accountId}
         onSave={onSavePreferredExchanges}
-        disabled={loadingMappings}
+        disabled={panelDisabled}
       />
 
       <ForgetAllMappings
+        key={`${accountKey}:forget-all`}
         rememberedCount={rememberedCount}
         onForgetAll={onForgetAllMappings}
-        disabled={loadingMappings}
+        disabled={panelDisabled}
       />
     </section>
   );
@@ -194,9 +242,11 @@ interface SavedMappingRowProps {
   source: string;
   identity: CanonicalIdentity;
   searching: boolean;
+  searchError: string | null;
   searchResults: RankedResultView[] | null;
+  disabled: boolean;
   onSearch: (query?: string) => void;
-  onChange: (resultIndex: number) => Promise<void>;
+  onChange: (resultIndex: number) => Promise<boolean>;
   onRemove: () => Promise<void>;
 }
 
@@ -204,17 +254,20 @@ function SavedMappingRow({
   source,
   identity,
   searching,
+  searchError,
   searchResults,
+  disabled,
   onSearch,
   onChange,
   onRemove,
 }: SavedMappingRowProps): ReactElement {
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState('');
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [selecting, setSelecting] = useState(false);
+  const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
   const hasResults = !!searchResults && searchResults.length > 0;
-  const busy = searching || removing || selecting;
+  const busy = disabled || searching || removing || selectingIndex !== null;
 
   return (
     <div
@@ -239,7 +292,7 @@ function SavedMappingRow({
             ) : null}
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button
             variant="outline"
             size="sm"
@@ -258,24 +311,53 @@ function SavedMappingRow({
             )}
             Change
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              setRemoving(true);
-              void onRemove().finally(() => setRemoving(false));
-            }}
-            aria-label={`Remove mapping for ${source}`}
-            data-testid={`remove-saved-mapping-${source}`}
-          >
-            {removing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
+          {confirmingRemove ? (
+            <>
+              <span className="text-xs text-muted-foreground">Remove?</span>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setRemoving(true);
+                  void onRemove().finally(() => {
+                    setRemoving(false);
+                    setConfirmingRemove(false);
+                  });
+                }}
+                aria-label={`Confirm removal of mapping for ${source}`}
+                data-testid={`confirm-remove-saved-mapping-${source}`}
+              >
+                {removing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                Remove
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => setConfirmingRemove(false)}
+                data-testid={`cancel-remove-saved-mapping-${source}`}
+              >
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setConfirmingRemove(true)}
+              aria-label={`Remove mapping for ${source}`}
+              data-testid={`remove-saved-mapping-${source}`}
+            >
               <Trash2 className="h-4 w-4" />
-            )}
-            Remove
-          </Button>
+              Remove
+            </Button>
+          )}
         </div>
       </div>
 
@@ -285,6 +367,7 @@ function SavedMappingRow({
             className="flex items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
+              if (busy) return;
               if (query.trim()) onSearch(query.trim());
             }}
           >
@@ -292,8 +375,9 @@ function SavedMappingRow({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              disabled={busy}
               placeholder="Search another ticker or name, e.g. GRID"
-              className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm"
+              className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
               aria-label={`Custom search for saved mapping ${source}`}
               data-testid={`saved-mapping-query-${source}`}
             />
@@ -309,58 +393,114 @@ function SavedMappingRow({
           </form>
 
           {searching ? (
-            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+            <p
+              className="text-xs text-muted-foreground flex items-center gap-1.5"
+              role="status"
+              aria-live="polite"
+              data-testid={`saved-mapping-searching-${source}`}
+            >
               <Loader2 className="h-3 w-3 animate-spin" />
               Searching listings…
             </p>
           ) : null}
 
-          {hasResults ? (
+          {selectingIndex !== null ? (
+            <p
+              className="text-xs text-muted-foreground flex items-center gap-1.5"
+              role="status"
+              aria-live="polite"
+              data-testid={`saved-mapping-selecting-${source}`}
+            >
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Saving mapping…
+            </p>
+          ) : null}
+
+          {!searching && searchError ? (
+            <p
+              className="text-xs text-destructive"
+              role="alert"
+              data-testid={`saved-mapping-search-error-${source}`}
+            >
+              {searchError}
+            </p>
+          ) : null}
+
+          {!searchError && hasResults ? (
             <div className="space-y-1" data-testid={`saved-mapping-results-${source}`}>
               <p className="text-xs text-muted-foreground">
                 {searchResults.length} listing(s), best match first — select the one you hold:
               </p>
-              {searchResults.map((r, i) => (
-                <button
-                  key={`${r.providerSymbolLabel}-${r.exchangeMic ?? r.exchange}-${i}`}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setSelecting(true);
-                    void onChange(i).finally(() => {
-                      setSelecting(false);
-                      setEditing(false);
-                    });
-                  }}
-                  className={`w-full text-left text-sm border rounded px-2 py-1 hover:bg-accent ${
-                    r.suggested ? 'border-success' : 'border-border'
-                  } ${r.sameInstrument ? '' : 'opacity-70'}`}
-                  data-testid={`saved-mapping-result-${source}-${i}`}
-                >
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-mono font-medium">{r.providerSymbolLabel}</span>
-                    <span className="text-muted-foreground">
-                      {r.exchange}
-                      {r.exchangeMic ? ` (${r.exchangeMic})` : ''}
-                    </span>
-                    {r.quoteCcy ? (
-                      <span className={r.currencyMatch ? 'font-medium' : 'text-muted-foreground'}>
-                        {r.quoteCcy}
+              {searchResults.map((r, i) => {
+                const isCurrent =
+                  r.symbol === identity.symbol &&
+                  (r.exchangeMic ?? '') === (identity.exchangeMic ?? '');
+                return (
+                  <button
+                    key={`${r.providerSymbolLabel}-${r.exchangeMic ?? r.exchange}-${i}`}
+                    type="button"
+                    disabled={busy}
+                    aria-busy={selectingIndex === i}
+                    aria-current={isCurrent ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectingIndex(i);
+                      void onChange(i)
+                        .then((saved) => {
+                          setSelectingIndex(null);
+                          if (saved) setEditing(false);
+                        })
+                        .catch(() => {
+                          setSelectingIndex(null);
+                        });
+                    }}
+                    className={`w-full text-left text-sm border rounded px-2 py-1 hover:bg-accent ${
+                      isCurrent
+                        ? 'border-primary ring-1 ring-primary'
+                        : r.suggested
+                          ? 'border-success'
+                          : 'border-border'
+                    } ${r.sameInstrument ? '' : 'opacity-80'}`}
+                    data-testid={`saved-mapping-result-${source}-${i}`}
+                  >
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {selectingIndex === i ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : null}
+                      <span className="font-mono font-medium">{r.providerSymbolLabel}</span>
+                      <span className="text-muted-foreground">
+                        {r.exchange}
+                        {r.exchangeMic ? ` (${r.exchangeMic})` : ''}
                       </span>
+                      {r.quoteCcy ? (
+                        <span className={r.currencyMatch ? 'font-medium' : 'text-muted-foreground'}>
+                          {r.quoteCcy}
+                        </span>
+                      ) : null}
+                      {r.instrumentType ? <span>{r.instrumentType}</span> : null}
+                      {isCurrent ? (
+                        <Badge
+                          variant="outline"
+                          data-testid={`saved-mapping-current-${source}-${i}`}
+                        >
+                          Current mapping
+                        </Badge>
+                      ) : null}
+                      {r.suggested ? <Badge variant="success">Suggested</Badge> : null}
+                      {r.currencyMatch ? <Badge variant="secondary">Traded currency</Badge> : null}
+                      {!r.sameInstrument ? (
+                        <Badge variant="warning">Other instrument?</Badge>
+                      ) : null}
+                    </span>
+                    {r.name ? (
+                      <span className="block text-xs text-muted-foreground truncate">{r.name}</span>
                     ) : null}
-                    {r.instrumentType ? <span>{r.instrumentType}</span> : null}
-                    {r.suggested ? <Badge variant="success">Suggested</Badge> : null}
-                    {r.currencyMatch ? <Badge variant="secondary">Traded currency</Badge> : null}
-                  </span>
-                  {r.name ? (
-                    <span className="block text-xs text-muted-foreground truncate">{r.name}</span>
-                  ) : null}
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
 
-          {!searching && searchResults && searchResults.length === 0 ? (
+          {!searching && !searchError && searchResults && searchResults.length === 0 ? (
             <p
               className="text-xs text-destructive"
               data-testid={`saved-mapping-no-results-${source}`}
@@ -373,6 +513,7 @@ function SavedMappingRow({
             variant="ghost"
             size="sm"
             onClick={() => setEditing(false)}
+            disabled={selectingIndex !== null}
             data-testid={`cancel-saved-mapping-${source}`}
           >
             Close search
@@ -385,10 +526,12 @@ function SavedMappingRow({
 
 function PreferredExchangesForm({
   preferredExchanges,
+  accountSelected,
   onSave,
   disabled,
 }: {
   preferredExchanges: string[];
+  accountSelected: boolean;
   onSave: (exchanges: string[]) => Promise<void>;
   disabled: boolean;
 }): ReactElement {
@@ -396,12 +539,15 @@ function PreferredExchangesForm({
   const [saving, setSaving] = useState(false);
   useEffect(() => setText(preferredExchanges.join(', ')), [preferredExchanges]);
   const dirty = parseExchangeList(text).join(',') !== preferredExchanges.join(',');
+  const formDisabled = !accountSelected || disabled || saving;
 
   return (
     <form
       className="space-y-1 border-t border-border pt-3"
+      aria-disabled={formDisabled}
       onSubmit={(e) => {
         e.preventDefault();
+        if (formDisabled) return;
         setSaving(true);
         void onSave(parseExchangeList(text)).finally(() => setSaving(false));
       }}
@@ -409,20 +555,26 @@ function PreferredExchangesForm({
       <label className="text-sm font-medium" htmlFor="preferred-exchanges">
         Preferred exchanges
       </label>
+      {!accountSelected ? (
+        <p className="text-sm text-muted-foreground" data-testid="preferred-exchanges-no-account">
+          Select an account first to view and edit its preferred exchanges.
+        </p>
+      ) : null}
       <div className="flex items-center gap-2">
         <input
           id="preferred-exchanges"
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm font-mono"
+          disabled={formDisabled}
+          className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm font-mono disabled:opacity-50"
           data-testid="preferred-exchanges"
         />
         <Button
           type="submit"
           variant="outline"
           size="sm"
-          disabled={!dirty || disabled || saving}
+          disabled={!accountSelected || !dirty || disabled || saving}
           data-testid="save-preferred-exchanges"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -479,7 +631,13 @@ function ForgetAllMappings({
           >
             Forget all
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirming(false)}
+            disabled={busy}
+            data-testid="cancel-forget-all-mappings"
+          >
             Cancel
           </Button>
         </>
@@ -487,7 +645,7 @@ function ForgetAllMappings({
         <Button
           variant="outline"
           size="sm"
-          disabled={rememberedCount === 0 || disabled}
+          disabled={rememberedCount === 0 || disabled || busy}
           onClick={() => setConfirming(true)}
           data-testid="forget-all-mappings"
         >
