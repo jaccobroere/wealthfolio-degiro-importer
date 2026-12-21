@@ -82,6 +82,16 @@ export function MappingSettingsPanel({
     headingRef.current?.focus();
   }, [focusRequest]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const entries = Object.entries(savedMappings).sort(([left], [right]) =>
     left.localeCompare(right),
   );
@@ -225,7 +235,7 @@ export function MappingSettingsPanel({
         preferredExchanges={preferredExchanges}
         accountSelected={!!accountId}
         onSave={onSavePreferredExchanges}
-        disabled={panelDisabled}
+        disabled={panelDisabled || !!loadError}
       />
 
       <ForgetAllMappings

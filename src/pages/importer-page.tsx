@@ -119,12 +119,18 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   const [mappingsLoadError, setMappingsLoadError] = useState<string | null>(null);
   const [mappingReloadNonce, setMappingReloadNonce] = useState(0);
   const [acceptingSuggestedMappings, setAcceptingSuggestedMappings] = useState(false);
+  const acceptingSuggestedMappingsRef = useRef(false);
+  const acceptAllRunRef = useRef(0);
   const [rebuilding, setRebuilding] = useState(false);
   const [mappingError, setMappingError] = useState<string | null>(null);
   // Bumped whenever the destination account changes (or mapping is explicitly
   // re-reviewed), so completions from an older account cannot overwrite the
   // current account's saved mappings, errors, or resolutions.
   const accountGenerationRef = useRef(0);
+  // Bumped on every manual/other mapping mutation. Bulk acceptance captures
+  // this at start and aborts its stale snapshot/persistence if it changes.
+  const mappingRevisionRef = useRef(0);
+  const settingsToggleRef = useRef<HTMLButtonElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const rememberedCount = Object.keys(savedMappings).length;
@@ -307,6 +313,34 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     dispatch({ type: 'UPLOAD_SUCCESS', pipeline, summary });
   }
 
+  function cancelBulkAcceptance(): void {
+    // Invalidate the current bulk run; its async continuation checks both the
+    // run id and mutation revision before dispatching or persisting anything.
+    acceptAllRunRef.current += 1;
+    if (acceptingSuggestedMappingsRef.current) {
+      acceptingSuggestedMappingsRef.current = false;
+      setAcceptingSuggestedMappings(false);
+    }
+  }
+
+  function bumpMappingRevision(): void {
+    mappingRevisionRef.current += 1;
+    cancelBulkAcceptance();
+  }
+
+  function cleanupForPageExit(): void {
+    // Leaving mapping/review/done invalidates everything bound to the current
+    // wizard session and clears page-level async state.
+    accountGenerationRef.current += 1;
+    bumpMappingRevision();
+    clearAllSearchState();
+    setLoadingMappings(false);
+    setMappingsLoadError(null);
+    setMappingError(null);
+    setSavedMappings({});
+    setPreferredExchanges([...DEFAULT_PREFERRED_EXCHANGES]);
+  }
+
   function nextSearchToken(source: string): number {
     searchSequenceRef.current += 1;
     const token = searchSequenceRef.current;
@@ -353,6 +387,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     if (accountId !== state.accountId) {
       // Invalidate every async operation bound to the previous account.
       accountGenerationRef.current += 1;
+      bumpMappingRevision();
       setSavedMappings({});
       setMappingsLoadError(null);
       setMappingError(null);
@@ -377,6 +412,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   function handleReviewMappings(): void {
     if (!state.accountId) return;
     accountGenerationRef.current += 1;
+    bumpMappingRevision();
     clearAllSearchState();
     setMappingError(null);
     setMappingsLoadError(null);
@@ -384,6 +420,25 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     dispatch({ type: 'SELECT_ACCOUNT', accountId: state.accountId });
     setMappingReloadNonce((nonce) => nonce + 1);
     dispatch({ type: 'GOTO_STEP', step: 'mapping' });
+  }
+
+  /** Leave mapping for a fresh upload, invalidating all in-flight work. */
+  function handleBackToUpload(): void {
+    cleanupForPageExit();
+    dispatch({ type: 'RESET_UPLOAD' });
+  }
+
+  /** Start completely over from the result screen. */
+  function handleReset(): void {
+    cleanupForPageExit();
+    setSettingsOpen(false);
+    dispatch({ type: 'RESET' });
+  }
+
+  /** Close the settings panel and return focus to its toggle. */
+  function handleCloseSettings(): void {
+    setSettingsOpen(false);
+    settingsToggleRef.current?.focus();
   }
 
   /** Rank one security's raw results with the current preferences. */
@@ -490,7 +545,11 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     const generation = accountGenerationRef.current;
     setMappingError(null);
     void mappingPersistence
-      .update(accountId, (mapping) => withSavedMapping(mapping, sourceTickerOrIsin, identity))
+      .update(
+        accountId,
+        (mapping) => withSavedMapping(mapping, sourceTickerOrIsin, identity),
+        () => generation !== accountGenerationRef.current,
+      )
       .then((updated) => {
         if (generation !== accountGenerationRef.current) return;
         setSavedMappings(savedMappingsRecord(updated));
@@ -504,6 +563,9 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   function handleConfirmSymbol(sourceTickerOrIsin: string, resultIndex: number): void {
     const view = rankedResults[sourceTickerOrIsin]?.[resultIndex];
     if (!ctx || !view) return;
+    // A manual choice cancels any in-flight bulk acceptance so its stale
+    // snapshot/persistence cannot overwrite this decision.
+    bumpMappingRevision();
     const identity = viewToIdentity(view);
     dispatch({
       type: 'RESOLVE_SYMBOL',
@@ -522,10 +584,13 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     const generation = accountGenerationRef.current;
     setMappingError(null);
     try {
-      const updated = await mappingPersistence.update(accountId, (mapping) =>
-        withoutSavedMapping(mapping, sourceTickerOrIsin),
+      const updated = await mappingPersistence.update(
+        accountId,
+        (mapping) => withoutSavedMapping(mapping, sourceTickerOrIsin),
+        () => generation !== accountGenerationRef.current,
       );
       if (generation !== accountGenerationRef.current) return;
+      bumpMappingRevision();
       setSavedMappings(savedMappingsRecord(updated));
       dispatch({
         type: 'RESOLVE_SYMBOL',
@@ -551,10 +616,13 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     const identity = viewToIdentity(view);
     setMappingError(null);
     try {
-      const updated = await mappingPersistence.update(accountId, (mapping) =>
-        withSavedMapping(mapping, sourceTickerOrIsin, identity),
+      const updated = await mappingPersistence.update(
+        accountId,
+        (mapping) => withSavedMapping(mapping, sourceTickerOrIsin, identity),
+        () => generation !== accountGenerationRef.current,
       );
       if (generation !== accountGenerationRef.current) return false;
+      bumpMappingRevision();
       setSavedMappings(savedMappingsRecord(updated));
       if (stateRef.current.instrumentSymbols.includes(sourceTickerOrIsin)) {
         dispatch({
@@ -582,10 +650,13 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     const generation = accountGenerationRef.current;
     setMappingError(null);
     try {
-      const updated = await mappingPersistence.update(accountId, (mapping) =>
-        withoutSavedMapping(mapping, sourceTickerOrIsin),
+      const updated = await mappingPersistence.update(
+        accountId,
+        (mapping) => withoutSavedMapping(mapping, sourceTickerOrIsin),
+        () => generation !== accountGenerationRef.current,
       );
       if (generation !== accountGenerationRef.current) return;
+      bumpMappingRevision();
       setSavedMappings(savedMappingsRecord(updated));
       clearSourceSearchState(sourceTickerOrIsin);
       if (stateRef.current.instrumentSymbols.includes(sourceTickerOrIsin)) {
@@ -611,12 +682,17 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     const generation = accountGenerationRef.current;
     setMappingError(null);
     try {
-      const verified = await mappingPersistence.updateAndRead(accountId, withoutAllSavedMappings);
+      const verified = await mappingPersistence.updateAndRead(
+        accountId,
+        withoutAllSavedMappings,
+        () => generation !== accountGenerationRef.current,
+      );
       if (generation !== accountGenerationRef.current) return;
       if (countSavedMappings(verified) !== 0) {
         setMappingError('Wealthfolio did not clear the remembered mappings. Nothing was reset.');
         return;
       }
+      bumpMappingRevision();
       setSavedMappings({});
       clearAllSearchState();
       const resolutions: Record<string, SymbolResolution> = {};
@@ -640,8 +716,10 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     setMappingError(null);
     try {
       // Persist first: keep the input dirty/retryable if the save fails.
-      const updated = await mappingPersistence.update(accountId, (mapping) =>
-        withPreferredExchanges(mapping, next),
+      const updated = await mappingPersistence.update(
+        accountId,
+        (mapping) => withPreferredExchanges(mapping, next),
+        () => generation !== accountGenerationRef.current,
       );
       if (generation !== accountGenerationRef.current) return;
       setPreferredExchanges(readPreferredExchanges(updated) ?? next);
@@ -661,19 +739,34 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
    */
   async function handleAcceptAllSuggestedMappings(): Promise<void> {
     const accountId = state.accountId;
-    if (!ctx || !accountId || acceptingSuggestedMappings) return;
+    if (!ctx || !accountId || acceptingSuggestedMappingsRef.current) return;
     const generation = accountGenerationRef.current;
+    const revision = mappingRevisionRef.current;
+    const runId = acceptAllRunRef.current + 1;
+    acceptAllRunRef.current = runId;
+    const isCurrent = () =>
+      generation === accountGenerationRef.current &&
+      mappingRevisionRef.current === revision &&
+      acceptAllRunRef.current === runId;
 
+    acceptingSuggestedMappingsRef.current = true;
     setAcceptingSuggestedMappings(true);
+    // Stale per-row results must not remain selectable or visible while the
+    // bulk acceptance replaces them.
+    clearAllSearchState();
+
     try {
       const resolutions = { ...state.symbolResolutions };
       const newlyConfirmed: [string, CanonicalIdentity][] = [];
       const fetched: Record<string, RawSearch> = {};
       for (const sym of state.instrumentSymbols) {
+        if (!isCurrent()) return;
         if (resolutions[sym]?.status === 'resolved') continue;
         try {
           const raw = await broadSearch(ctx.api, searchInputFor(sym, contexts[sym]));
-          if (generation !== accountGenerationRef.current) return;
+          if (!isCurrent()) return;
+          // A manual choice for this source while its search was pending wins.
+          if (stateRef.current.symbolResolutions[sym]?.status === 'resolved') return;
           fetched[sym] = raw;
           const ranked = rankListings(raw.results, {
             ...(contexts[sym]?.tradedCurrency
@@ -697,40 +790,54 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
                 : { status: 'ambiguous', candidateCount: raw.results.length };
           }
         } catch {
-          if (generation !== accountGenerationRef.current) return;
+          if (!isCurrent()) return;
           resolutions[sym] = { status: 'blocked', reason: 'Search failed' };
         }
       }
 
-      if (generation !== accountGenerationRef.current) return;
+      if (!isCurrent()) return;
+      // Do not persist a mapping for a source that was already resolved
+      // manually before the bulk persistence runs.
+      const persisting = newlyConfirmed.filter(
+        ([source]) => stateRef.current.symbolResolutions[source]?.status !== 'resolved',
+      );
       setRawResults((prev) => ({ ...prev, ...fetched }));
       dispatch({ type: 'SYMBOL_RESOLUTIONS', resolutions });
 
-      if (mappingPersistence && newlyConfirmed.length > 0) {
+      if (mappingPersistence && persisting.length > 0) {
         try {
-          const updated = await mappingPersistence.update(accountId, (mapping) =>
-            newlyConfirmed.reduce(
-              (next, [sourceTickerOrIsin, identity]) =>
-                withSavedMapping(next, sourceTickerOrIsin, identity),
-              mapping,
-            ),
+          const updated = await mappingPersistence.update(
+            accountId,
+            (mapping) => {
+              if (!isCurrent()) return mapping;
+              return persisting.reduce(
+                (next, [sourceTickerOrIsin, identity]) =>
+                  withSavedMapping(next, sourceTickerOrIsin, identity),
+                mapping,
+              );
+            },
+            () => !isCurrent(),
           );
-          if (generation !== accountGenerationRef.current) return;
+          if (!isCurrent()) return;
           setSavedMappings(savedMappingsRecord(updated));
         } catch {
-          if (generation !== accountGenerationRef.current) return;
+          if (!isCurrent()) return;
           setMappingError(
             'Wealthfolio could not save the suggested mappings. They apply only to this import.',
           );
         }
       }
     } finally {
-      setAcceptingSuggestedMappings(false);
+      if (acceptAllRunRef.current === runId) {
+        acceptingSuggestedMappingsRef.current = false;
+        setAcceptingSuggestedMappings(false);
+      }
     }
   }
 
   async function handleImport(): Promise<void> {
     if (!ctx || !state.accountId || !state.pipeline || !gate.enabled) return;
+    const generation = accountGenerationRef.current;
     dispatch({ type: 'IMPORT_START' });
     try {
       const accountId = state.accountId;
@@ -761,6 +868,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
         drafts,
         resolveAsset,
       );
+      if (generation !== accountGenerationRef.current) return;
       dispatch({
         type: 'IMPORT_SUCCESS',
         result: {
@@ -779,6 +887,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
         },
       });
     } catch (err) {
+      if (generation !== accountGenerationRef.current) return;
       dispatch({
         type: 'IMPORT_ERROR',
         message: err instanceof Error ? err.message : 'Import failed',
@@ -798,6 +907,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           </p>
         </div>
         <Button
+          ref={settingsToggleRef}
           variant="outline"
           size="sm"
           onClick={() => setSettingsOpen((open) => !open)}
@@ -832,7 +942,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           onRemoveMapping={handleRemoveSavedMapping}
           disabled={acceptingSuggestedMappings || state.importing}
           focusRequest={settingsFocusNonce}
-          onClose={() => setSettingsOpen(false)}
+          onClose={handleCloseSettings}
         />
       ) : null}
 
@@ -890,7 +1000,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           onRetryLoadMappings={handleRetryLoadMappings}
           acceptingSuggestedMappings={acceptingSuggestedMappings}
           onContinue={() => dispatch({ type: 'GOTO_STEP', step: 'review' })}
-          onBack={() => dispatch({ type: 'RESET_UPLOAD' })}
+          onBack={handleBackToUpload}
         />
       ) : null}
 
@@ -939,7 +1049,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
       {state.step === 'done' && state.importResult ? (
         <ImportResult
           result={state.importResult}
-          onReset={() => dispatch({ type: 'RESET' })}
+          onReset={handleReset}
           onReviewMappings={handleReviewMappings}
         />
       ) : null}

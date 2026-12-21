@@ -225,7 +225,7 @@ export function MappingStep(props: MappingStepProps): ReactElement {
           <div className="space-y-2">
             {instrumentSymbols.map((sym) => (
               <SymbolRow
-                key={sym}
+                key={`${accountId ?? 'no-account'}:${sym}`}
                 symbol={sym}
                 resolution={symbolResolutions[sym] ?? { status: 'pending' }}
                 context={securityContexts[sym]}
@@ -422,7 +422,7 @@ function SymbolRow({
         </p>
       ) : null}
 
-      {open && !searchError && hasResults ? (
+      {open && !searching && !searchError && hasResults ? (
         <div className="space-y-1" data-testid={`search-results-${symbol}`}>
           <p className="text-xs text-muted-foreground">
             {searchResults.length} listing(s), best match first — select the one you hold:
@@ -431,11 +431,13 @@ function SymbolRow({
             <button
               key={`${r.providerSymbolLabel}-${r.exchangeMic ?? r.exchange}-${i}`}
               type="button"
+              disabled={searching}
               onClick={() => {
+                if (searching) return;
                 onConfirm(i);
                 setShowResults(false);
               }}
-              className={`w-full text-left text-sm border rounded px-2 py-1 hover:bg-accent ${
+              className={`w-full text-left text-sm border rounded px-2 py-1 hover:bg-accent disabled:pointer-events-none disabled:opacity-50 ${
                 r.suggested ? 'border-success' : 'border-border'
               } ${r.sameInstrument ? '' : 'opacity-70'}`}
               data-testid={`search-result-${symbol}-${i}`}

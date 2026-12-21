@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Account, ImportMappingData, SymbolSearchResult } from '@wealthfolio/addon-sdk';
 
@@ -424,10 +424,15 @@ describe('mappings & settings hardening', () => {
     expect(error.getAttribute('role')).toBe('alert');
     expect(error.textContent).toContain('could not load the remembered mappings');
     expect(screen.queryByTestId('saved-mappings-empty')).toBeNull();
+    expect((screen.getByTestId('preferred-exchanges') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId('save-preferred-exchanges') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
 
     await user.click(screen.getByTestId('retry-load-mappings'));
     await screen.findByTestId('saved-mapping-IE00AAAA0001');
     expect(screen.queryByTestId('settings-load-error')).toBeNull();
+    expect((screen.getByTestId('preferred-exchanges') as HTMLInputElement).disabled).toBe(false);
     expect(host.getImportMappingCalls).toHaveLength(2);
   });
 
@@ -1093,6 +1098,413 @@ describe('mappings & settings hardening', () => {
       expect(screen.queryByTestId('saved-mapping-selecting-IE00AAAA0001')).toBeNull();
       expect(screen.queryByTestId('saved-mapping-results-IE00AAAA0001')).toBeNull();
     });
+    expect(host.saveImportMappingCalls).toHaveLength(1);
+  });
+  it('clears stale results and disables result buttons while accept-all is pending', async () => {
+    const gate = deferred<void>();
+    let holdAcceptAll = false;
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      searchTicker: async (query, _call, fallback) => {
+        if (holdAcceptAll && query === 'IE00B3RBWM25') {
+          holdAcceptAll = false;
+          await gate.promise;
+        }
+        return fallback();
+      },
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    await user.click(screen.getByTestId('search-btn-IE00B4L5Y983'));
+    await screen.findByTestId('search-results-IE00B4L5Y983');
+    expect(screen.getByTestId('search-result-IE00B4L5Y983-0')).toBeTruthy();
+
+    holdAcceptAll = true;
+    await user.click(screen.getByTestId('accept-all-suggested'));
+    await waitFor(() => expect(screen.queryByTestId('search-results-IE00B4L5Y983')).toBeNull());
+    expect(screen.queryByTestId('search-result-IE00B4L5Y983-0')).toBeNull();
+    expect((screen.getByTestId('accept-all-suggested') as HTMLButtonElement).disabled).toBe(true);
+
+    gate.resolve();
+    await waitFor(() => {
+      expect(
+        host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00B3RBWM25'],
+      ).toContain('VWCE');
+      expect(
+        host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00B4L5Y983'],
+      ).toContain('IWDA');
+    });
+  });
+
+  it('lets a manual result override and abort a pending accept-all without stale persistence', async () => {
+    const gate = deferred<void>();
+    let holdAcceptAll = false;
+    const AMSTERDAM = searchResult({
+      symbol: 'IWDA.AS',
+      exchangeName: 'Euronext Amsterdam',
+      exchangeMic: 'XAMS',
+      longName: 'Fund IWDA',
+      providerId: 'p-ams',
+    });
+    const MILAN = searchResult({
+      symbol: 'IWDA.MI',
+      exchangeName: 'Borsa Italiana',
+      exchangeMic: 'XMIL',
+      longName: 'Fund IWDA',
+      providerId: 'p-mil',
+    });
+    const host = createFakeHost({
+      searchResults: {
+        ...DEFAULT_SEARCH_RESULTS,
+        IE00B4L5Y983: [AMSTERDAM, MILAN],
+      },
+      searchTicker: async (query, _call, fallback) => {
+        if (holdAcceptAll && query === 'IE00B3RBWM25') {
+          holdAcceptAll = false;
+          await gate.promise;
+        }
+        return fallback();
+      },
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    await user.click(screen.getByTestId('search-btn-IE00B4L5Y983'));
+    await screen.findByTestId('search-result-IE00B4L5Y983-1');
+
+    holdAcceptAll = true;
+    const acceptAll = screen.getByTestId('accept-all-suggested');
+    const manualResult = screen.getByTestId('search-result-IE00B4L5Y983-1');
+    // Simulate the user's manual click racing into the same event batch as the
+    // bulk action, before React removes the stale result buttons.
+    act(() => {
+      acceptAll.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      manualResult.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    await waitFor(() => {
+      const row = screen.getByTestId('symbol-row-IE00B4L5Y983');
+      expect(row.textContent).toContain('IWDA.MI');
+      expect(row.textContent).toContain('XMIL');
+    });
+
+    gate.resolve();
+    await waitFor(() => {
+      const saved = host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00B4L5Y983'];
+      expect(saved).toContain('IWDA.MI');
+      expect(saved).toContain('XMIL');
+      expect(saved).not.toContain('IWDA.AS');
+    });
+    // No stale bulk suggestion was persisted after the manual choice won.
+    expect(host.saveImportMappingCalls).toHaveLength(1);
+    expect(
+      host.saveImportMappingCalls[0]?.symbolMappings['degiro-importer::IE00B3RBWM25'],
+    ).toBeUndefined();
+    expect(
+      host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00B3RBWM25'],
+    ).toBeUndefined();
+  });
+
+  it('ignores a pending search response after Back returns to upload', async () => {
+    const gate = deferred<void>();
+    let holdSearch = false;
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      searchTicker: async (query, _call, fallback) => {
+        if (holdSearch && query === 'IE00B4L5Y983') {
+          holdSearch = false;
+          await gate.promise;
+        }
+        return fallback();
+      },
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    holdSearch = true;
+    await user.click(screen.getByTestId('search-btn-IE00B4L5Y983'));
+    await screen.findByTestId('searching-IE00B4L5Y983');
+    await user.click(screen.getByTestId('mapping-back'));
+    await screen.findByTestId('file-input');
+    expect(screen.queryByTestId('symbol-row-IE00B4L5Y983')).toBeNull();
+
+    gate.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByTestId('file-input')).toBeTruthy();
+    expect(screen.queryByTestId('search-error-IE00B4L5Y983')).toBeNull();
+    expect(host.saveImportMappingCalls).toHaveLength(0);
+  });
+
+  it('aborts pending accept-all work when Back is pressed', async () => {
+    const gate = deferred<void>();
+    let holdAcceptAll = false;
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      searchTicker: async (query, _call, fallback) => {
+        if (holdAcceptAll && query === 'IE00B3RBWM25') {
+          holdAcceptAll = false;
+          await gate.promise;
+        }
+        return fallback();
+      },
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    holdAcceptAll = true;
+    await user.click(screen.getByTestId('accept-all-suggested'));
+    await waitFor(() =>
+      expect((screen.getByTestId('accept-all-suggested') as HTMLButtonElement).disabled).toBe(true),
+    );
+    await user.click(screen.getByTestId('mapping-back'));
+    await screen.findByTestId('file-input');
+
+    gate.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(host.saveImportMappingCalls).toHaveLength(0);
+    expect(host.savedMappingFor('acct-1')).toBeUndefined();
+    expect(screen.queryByTestId('mapping-error')).toBeNull();
+    expect(screen.getByTestId('file-input')).toBeTruthy();
+  });
+
+  it('clears loading state and ignores a late mapping load after Back', async () => {
+    const gate = deferred<void>();
+    let holdLoad = true;
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      getImportMapping: async (_accountId, _context, _call, fallback) => {
+        if (holdLoad) {
+          holdLoad = false;
+          await gate.promise;
+        }
+        return fallback();
+      },
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    await screen.findByTestId('mapping-settings-loading');
+    await user.click(screen.getByTestId('mapping-back'));
+    await screen.findByTestId('file-input');
+    gate.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await user.upload(
+      await screen.findByTestId('file-input'),
+      new File([EXAMPLE_CSV], 'again.csv', { type: 'text/csv' }),
+    );
+    await user.click(await screen.findByTestId('account-select-trigger'));
+    await user.click(await screen.findByRole('option', { name: /DEGIRO.*EUR/i }));
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    expect(screen.getByTestId('mapping-settings-summary').textContent).toContain(
+      'No remembered mappings for this account yet.',
+    );
+  });
+
+  it('Reset clears page-level async state and does not persist an in-flight save', async () => {
+    const saveGate = deferred<void>();
+    let holdNextGetMapping = false;
+    const { host, user, restoreFileReader } = await renderPageToReconcile({
+      importMapping: emptyMapping('acct-1', {
+        symbolMappings: {
+          'degiro-importer::IE00EXTRA001': saved({ symbol: 'EXTRA', exchangeMic: 'XAMS' }),
+        },
+      }),
+      getImportMapping: async (_accountId, _context, _call, fallback) => {
+        if (holdNextGetMapping) {
+          holdNextGetMapping = false;
+          await saveGate.promise;
+        }
+        return fallback();
+      },
+    });
+    restorers.push(restoreFileReader);
+
+    await waitFor(() => {
+      expect(
+        host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00B4L5Y983'],
+      ).toBeDefined();
+    });
+    await user.click(screen.getByTestId('acknowledge-checkbox'));
+    await user.click(await screen.findByTestId('import-button'));
+    await screen.findByRole('heading', { name: 'Import complete' });
+
+    await user.click(await screen.findByTestId('mappings-settings-toggle'));
+    await screen.findByTestId('saved-mapping-IE00EXTRA001');
+    const input = screen.getByTestId('preferred-exchanges') as HTMLInputElement;
+    await waitFor(() => expect(input.value).not.toBe(''));
+    await user.clear(input);
+    await user.type(input, 'XETR, XAMS');
+
+    const savesBefore = host.saveImportMappingCalls.length;
+    const getsBefore = host.getImportMappingCalls.length;
+    holdNextGetMapping = true;
+    await user.click(screen.getByTestId('save-preferred-exchanges'));
+    await waitFor(() => expect(host.getImportMappingCalls.length).toBeGreaterThan(getsBefore));
+
+    await user.click(screen.getByTestId('reset-button'));
+    await screen.findByTestId('file-input');
+    expect(screen.queryByTestId('mappings-settings-panel')).toBeNull();
+
+    saveGate.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(host.saveImportMappingCalls).toHaveLength(savesBefore);
+    expect(
+      host.savedMappingFor('acct-1')?.fieldMappings?.['degiro-importer::preferredExchanges'],
+    ).toBeUndefined();
+  });
+
+  it('returns focus to the settings toggle when closing via close button or Escape', async () => {
+    const host = createFakeHost({ searchResults: DEFAULT_SEARCH_RESULTS });
+    const { user } = renderPage(host);
+
+    const toggle = await screen.findByTestId('mappings-settings-toggle');
+    await user.click(toggle);
+    await screen.findByTestId('mappings-settings-panel');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('mappings-settings-heading')),
+    );
+    await user.click(screen.getByTestId('mappings-settings-close'));
+    expect(screen.queryByTestId('mappings-settings-panel')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+
+    await user.click(toggle);
+    await screen.findByTestId('mappings-settings-panel');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('mappings-settings-heading')),
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('mappings-settings-panel')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('resets mapping-step row query and result state on account change', async () => {
+    const host = createFakeHost({
+      accounts: [makeAccount('acct-1', 'DEGIRO'), makeAccount('acct-2', 'Other Broker')],
+      searchResults: DEFAULT_SEARCH_RESULTS,
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    await user.click(screen.getByTestId('search-btn-IE00B4L5Y983'));
+    const query = await screen.findByTestId('custom-query-IE00B4L5Y983');
+    await user.type(query, 'KEEP');
+
+    await user.click(screen.getByTestId('account-select-trigger'));
+    await user.click(await screen.findByRole('option', { name: /Other Broker.*EUR/i }));
+    await waitFor(() => expect(screen.queryByTestId('mapping-settings-loading')).toBeNull());
+    expect(screen.queryByTestId('custom-query-IE00B4L5Y983')).toBeNull();
+    expect(screen.queryByTestId('search-results-IE00B4L5Y983')).toBeNull();
+
+    await user.click(screen.getByTestId('search-btn-IE00B4L5Y983'));
+    const freshQuery = (await screen.findByTestId('custom-query-IE00B4L5Y983')) as HTMLInputElement;
+    expect(freshQuery.value).toBe('');
+  });
+
+  it('keeps the mapping and shows an error when removal persistence fails', async () => {
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      importMappings: {
+        'acct-1': emptyMapping('acct-1', {
+          symbolMappings: {
+            'degiro-importer::IE00AAAA0001': saved({ symbol: 'AAA', exchangeMic: 'XAMS' }),
+          },
+        }),
+      },
+      saveImportMappingError: new Error('disk full'),
+    });
+    const { user } = renderPage(host);
+
+    await openPanelAndSelect(user);
+    await screen.findByTestId('saved-mapping-IE00AAAA0001');
+    await user.click(screen.getByTestId('remove-saved-mapping-IE00AAAA0001'));
+    await user.click(screen.getByTestId('confirm-remove-saved-mapping-IE00AAAA0001'));
+
+    const error = await screen.findByTestId('settings-save-error');
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toContain('could not remove');
+    expect(screen.getByTestId('saved-mapping-IE00AAAA0001')).toBeTruthy();
+    expect(
+      host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00AAAA0001'],
+    ).toBeDefined();
+    expect(host.saveImportMappingCalls).toHaveLength(1);
+  });
+
+  it('keeps mappings and shows an error when forget-all persistence fails', async () => {
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      importMappings: {
+        'acct-1': emptyMapping('acct-1', {
+          symbolMappings: {
+            'degiro-importer::IE00AAAA0001': saved({ symbol: 'AAA', exchangeMic: 'XAMS' }),
+          },
+        }),
+      },
+      saveImportMappingError: new Error('disk full'),
+    });
+    const { user } = renderPage(host);
+
+    await openPanelAndSelect(user);
+    await screen.findByTestId('saved-mapping-IE00AAAA0001');
+    const forget = screen.getByTestId('forget-all-mappings') as HTMLButtonElement;
+    await waitFor(() => expect(forget.disabled).toBe(false));
+    await user.click(forget);
+    await user.click(screen.getByTestId('confirm-forget-all-mappings'));
+
+    const error = await screen.findByTestId('settings-save-error');
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toContain('could not clear the remembered mappings');
+    expect(screen.getByTestId('saved-mapping-IE00AAAA0001')).toBeTruthy();
+    expect(
+      host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00AAAA0001'],
+    ).toBeDefined();
+    expect(host.saveImportMappingCalls).toHaveLength(1);
+  });
+
+  it('shows a mapping error when forgetting a stale saved mapping fails', async () => {
+    const host = createFakeHost({
+      searchResults: DEFAULT_SEARCH_RESULTS,
+      importMappings: {
+        'acct-1': emptyMapping('acct-1', {
+          symbolMappings: {
+            'degiro-importer::IE00B3RBWM25': saved({
+              symbol: 'OUTDATED',
+              exchangeMic: 'XETR',
+              providerId: 'old-provider',
+            }),
+            'degiro-importer::IE00B4L5Y983': saved({
+              symbol: 'IWDA',
+              exchangeMic: 'XAMS',
+              providerId: 'wf-iwda',
+            }),
+          },
+        }),
+      },
+      saveImportMappingError: new Error('disk full'),
+    });
+    const { user } = renderPage(host);
+
+    await uploadAndSelectAccount(user);
+    expect(await screen.findByText(/remembered mapping belongs to this account/i)).toBeTruthy();
+    await user.click(screen.getByTestId('forget-saved-mapping-IE00B3RBWM25'));
+
+    const error = await screen.findByTestId('mapping-error');
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toContain('could not remove the remembered mapping');
+    expect(screen.getByText(/remembered mapping belongs to this account/i)).toBeTruthy();
+    expect(
+      host.savedMappingFor('acct-1')?.symbolMappings['degiro-importer::IE00B3RBWM25'],
+    ).toContain('OUTDATED');
     expect(host.saveImportMappingCalls).toHaveLength(1);
   });
 });
