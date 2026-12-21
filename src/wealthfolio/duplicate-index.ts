@@ -23,7 +23,7 @@ export interface DuplicateIndex {
  * Read the metadata of an activity as a record. The host may store metadata
  * as a string or an object; normalize to an object.
  */
-function readMetadata(
+export function readActivityMetadata(
   activity: Pick<ActivityDetails, 'metadata'>,
 ): Record<string, unknown> | undefined {
   const meta = activity.metadata as unknown;
@@ -43,7 +43,7 @@ function readMetadata(
 }
 
 /** True when a metadata object belongs to this add-on. */
-function isOwnedByThisImporter(meta: Record<string, unknown> | undefined): boolean {
+export function isOwnedByThisImporter(meta: Record<string, unknown> | undefined): boolean {
   return !!meta && meta.importerId === IMPORTER_ID;
 }
 
@@ -53,6 +53,11 @@ function isOwnedByThisImporter(meta: Record<string, unknown> | undefined): boole
  * Only activities whose `metadata.importerId` === this add-on's id are
  * considered. Other importers' entries (e.g. `revolut-importer`) are ignored,
  * preserving add-on isolation.
+ *
+ * VOID activities are deliberately included: a voided copy this add-on
+ * imported before must suppress re-import (never resurrect). The content
+ * matcher follows the same policy, while excluding VOID from extra-copy
+ * reporting.
  */
 export function buildDuplicateIndex(
   activities: Pick<ActivityDetails, 'metadata'>[],
@@ -60,7 +65,7 @@ export function buildDuplicateIndex(
   const importedFingerprints = new Set<string>();
   const importedOverlapKeys = new Set<string>();
   for (const activity of activities) {
-    const meta = readMetadata(activity);
+    const meta = readActivityMetadata(activity);
     if (!isOwnedByThisImporter(meta)) continue;
     const fp = meta?.sourceFingerprint;
     if (typeof fp === 'string' && fp.length > 0) importedFingerprints.add(fp);

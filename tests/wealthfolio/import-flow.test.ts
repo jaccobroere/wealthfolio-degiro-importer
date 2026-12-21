@@ -103,6 +103,61 @@ describe('DEGIRO adapter: idempotent import flow', () => {
     expect(host.storedActivities).toHaveLength(2);
   });
 
+  it('skips a previously seeded trade even when the reviewed listing symbol changes', async () => {
+    const GRID = { id: 'asset-grid', symbol: 'GRID', exchangeMic: 'XETR' };
+    const OTHER = { id: 'asset-other', symbol: 'IE000J80JTL1', exchangeMic: 'XSTU' };
+    const stored = seededActivity('acct-1', 'seed-grid-buy', {
+      activityType: 'BUY',
+      date: new Date('2026-11-09T10:49:00.000Z'),
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      fee: '0',
+      currency: 'EUR',
+      assetSymbol: 'GRID',
+      assetId: 'asset-grid',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'degiro-importer',
+        importerVersion: '1.6.2',
+        sourceSchemaVersion: '1',
+        sourceType: 'degiro-account-statement-csv',
+        sourceFingerprint: 'seed-grid-buy',
+        sourceRowNumbers: [1],
+        sourceGroupId: 'order-9nov',
+        sourceTickerOrIsin: 'IE000J80JTL1',
+      },
+    });
+    const host = createFakeHost({ assets: [GRID, OTHER], activities: [stored] });
+    const draft = buyDraft({
+      date: '2026-11-09T11:49:00+01:00',
+      isin: 'IE000J80JTL1',
+      symbol: 'IE000J80JTL1',
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      currency: 'EUR',
+      group: {
+        orderId: 'order-9nov',
+        tradeSourceRowNumbers: [1],
+        feeSourceRowNumbers: [],
+        fillCount: 1,
+      },
+    });
+    const result = await runImport(host.api, 'acct-1', [draft], async () => ({
+      id: 'asset-other',
+      symbol: 'IE000J80JTL1',
+      exchangeMic: 'XSTU',
+      quoteCcy: 'EUR',
+      instrumentType: 'MUTUALFUND',
+    }));
+    expect(result.created).toBe(0);
+    expect(result.attempted).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+    expect(host.importCalls).toHaveLength(0);
+    expect(host.saveManyCalls).toHaveLength(0);
+  });
+
   it('still honors host-reported duplicates for rows it could not match', async () => {
     const host = createFakeHost({ assets: [AAPL] });
     await runImport(host.api, 'acct-1', [buyDraft()]);
@@ -298,6 +353,60 @@ describe('DEGIRO adapter: idempotent import flow', () => {
 
     const indexOnlyTheirs = buildDuplicateIndex([theirs]);
     expect(indexOnlyTheirs.importedFingerprints.has(fp)).toBe(false);
+  });
+
+  it('ignores another importer’s matching source identity metadata', async () => {
+    const APL_AS = { id: 'asset-apl-as', symbol: 'APL.AS' };
+    const foreign = seededActivity('acct-1', 'foreign-cross', {
+      activityType: 'BUY',
+      date: new Date('2024-01-15T09:00:00.000Z'),
+      quantity: '10',
+      unitPrice: '150',
+      amount: '1500',
+      currency: 'USD',
+      assetSymbol: 'APL.AS',
+      assetId: 'asset-apl-as',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'revolut-importer',
+        importerVersion: '0.1.0',
+        sourceSchemaVersion: '1',
+        sourceType: 'revolut-investment-csv',
+        sourceFingerprint: 'foreign-cross',
+        sourceRowNumbers: [1],
+        sourceTickerOrIsin: 'US0378331005',
+      },
+    });
+    const host = createFakeHost({ assets: [AAPL, APL_AS], activities: [foreign] });
+
+    const result = await runImport(host.api, 'acct-1', [buyDraft()]);
+
+    expect(result.created).toBe(1);
+    expect(result.alreadyInAccount).toBe(0);
+    expect(host.storedActivities).toHaveLength(2);
+  });
+
+  it('suppresses re-import of a voided activity without reporting it as an extra copy', async () => {
+    const voided = seededActivity('acct-1', 'voided-buy', {
+      status: 'VOID',
+      activityType: 'BUY',
+      date: new Date('2024-01-15T09:00:00.000Z'),
+      quantity: '10',
+      unitPrice: '150',
+      amount: '1500',
+      currency: 'USD',
+      assetSymbol: 'AAPL',
+      assetId: 'asset-aapl',
+      metadata: undefined,
+    });
+    const host = createFakeHost({ assets: [AAPL], activities: [voided] });
+
+    const result = await runImport(host.api, 'acct-1', [buyDraft()]);
+
+    expect(result.created).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+    expect(host.importCalls).toHaveLength(0);
+    expect(host.storedActivities).toHaveLength(1);
   });
 
   it('uses activities.import and not the bulk editor endpoint for known securities', async () => {
@@ -649,6 +758,93 @@ describe('DEGIRO adapter: re-importing a full history', () => {
     expect(result.alreadyInAccountUnlinked).toBe(2);
     expect(host.importCalls).toHaveLength(0);
     expect(host.storedActivities).toHaveLength(2);
+  });
+
+  it('matches a pre-existing asset across a changed mapping with no stored metadata', async () => {
+    const OLD = {
+      id: 'asset-old',
+      symbol: 'OLD',
+      exchangeMic: 'XAMS',
+      name: 'Synthetic Emerging ETF',
+    };
+    const NEW = {
+      id: 'asset-new',
+      symbol: 'NEW',
+      exchangeMic: 'XAMS',
+      name: 'Synthetic Emerging ETF',
+    };
+    const host = createFakeHost({ assets: [OLD, NEW] });
+    const drafts = [ndia(), ndiaDividend({ symbolName: 'SYNTHETIC EMERGING ETF' })];
+    const resolveOld = async () => ({
+      symbol: 'OLD',
+      exchangeMic: 'XAMS',
+      quoteCcy: 'EUR',
+      instrumentType: 'ETF',
+    });
+
+    const first = await runImport(host.api, 'acct-1', drafts, resolveOld);
+    expect(first.created).toBe(2);
+    expect(host.saveManyCalls).toHaveLength(0);
+    expect(host.storedActivities).toHaveLength(2);
+    // Imported through activities.import, which does not persist metadata.
+    expect(host.storedActivities.every((a) => a.metadata === undefined)).toBe(true);
+
+    const resolveNew = async () => ({
+      symbol: 'NEW',
+      exchangeMic: 'XAMS',
+      quoteCcy: 'EUR',
+      instrumentType: 'ETF',
+    });
+    const second = await runImport(
+      host.api,
+      'acct-1',
+      [
+        ndia({ sourceRowNumbers: [30] }),
+        ndiaDividend({ symbolName: 'SYNTHETIC EMERGING ETF', sourceRowNumbers: [20] }),
+      ],
+      resolveNew,
+    );
+
+    expect(second.created).toBe(0);
+    expect(second.alreadyInAccount).toBe(2);
+    expect(host.storedActivities).toHaveLength(2);
+    expect(host.importCalls).toHaveLength(1);
+  });
+
+  it('propagates a seeded identity to unseeded rows across a changed mapping', async () => {
+    const host = createFakeHost();
+    const resolveOld = async () => ({
+      symbol: 'SYNA',
+      exchangeMic: 'XAMS',
+      quoteCcy: 'EUR',
+      instrumentType: 'ETF',
+    });
+
+    const first = await runImport(host.api, 'acct-1', [ndia(), ndiaDividend()], resolveOld);
+    expect(first.created).toBe(2);
+    expect(first.assetsCreated).toBe(1);
+    const storedTrade = host.storedActivities.find((a) => a.activityType === 'BUY');
+    const storedDividend = host.storedActivities.find((a) => a.activityType === 'DIVIDEND');
+    expect(storedTrade?.metadata).toBeTruthy();
+    expect(storedDividend?.metadata).toBeUndefined();
+
+    const resolveNew = async () => ({
+      symbol: 'SYNB',
+      exchangeMic: 'XAMS',
+      quoteCcy: 'EUR',
+      instrumentType: 'ETF',
+    });
+    const second = await runImport(
+      host.api,
+      'acct-1',
+      [ndia({ sourceRowNumbers: [30] }), ndiaDividend({ sourceRowNumbers: [20] })],
+      resolveNew,
+    );
+
+    expect(second.created).toBe(0);
+    expect(second.alreadyInAccount).toBe(2);
+    expect(host.storedActivities).toHaveLength(2);
+    expect(host.importCalls).toHaveLength(1);
   });
 
   it('never stores an activity without its security when the security cannot be created', async () => {
