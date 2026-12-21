@@ -19,6 +19,7 @@
 import type { ActivityDraft } from '../domain/activity-draft';
 import type { BatchOutcome } from '../domain/import-outcome';
 import {
+  draftSourceIdentity,
   matchExistingActivities,
   type ExistingActivityLike,
   type ExistingMatchReport,
@@ -319,6 +320,8 @@ export function computeAccountMatch(state: ImportState): ExistingMatchReport | n
       amount: a.amount,
       currency: a.currency,
       ...(instrument ? { assetSymbol: security?.symbol ?? a.symbol } : {}),
+      ...(a.symbolName ? { sourceName: a.symbolName } : {}),
+      ...draftSourceIdentity(a),
     };
   });
   return matchExistingActivities(drafts, state.existingActivities);
