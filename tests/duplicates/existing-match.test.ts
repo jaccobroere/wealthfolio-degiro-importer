@@ -400,6 +400,79 @@ describe('matchExistingActivities', () => {
     expect(report.matches[0]?.kind).toBe('new');
   });
 
+  it('does not name-match when both sides carry conflicting group ids', () => {
+    const name = 'Vanguard FTSE All-World UCITS ETF';
+    const incoming = draft({
+      assetSymbol: 'NEWETF',
+      sourceName: name,
+      sourceGroupId: 'order-a',
+    });
+    const existing = stored('legacy', {
+      assetSymbol: 'OLDETF',
+      assetId: 'asset-old',
+      assetName: name,
+      sourceGroupId: 'order-b',
+    });
+    const report = matchExistingActivities([incoming], [existing]);
+    expect(report.matches[0]?.kind).toBe('new');
+    expect(report.extraCopies).toEqual([]);
+  });
+
+  it('does not name-match when both sides carry conflicting source ISINs', () => {
+    const name = 'Vanguard FTSE All-World UCITS ETF';
+    const incoming = draft({
+      assetSymbol: 'NEWETF',
+      sourceName: name,
+      sourceTickerOrIsin: 'IE00AAA00001',
+    });
+    const existing = stored('legacy', {
+      assetSymbol: 'OLDETF',
+      assetId: 'asset-old',
+      assetName: name,
+      sourceTickerOrIsin: 'IE00BBB00002',
+    });
+    const report = matchExistingActivities([incoming], [existing]);
+    expect(report.matches[0]?.kind).toBe('new');
+    expect(report.extraCopies).toEqual([]);
+  });
+
+  it('does not report a conflicting-identity cross-symbol activity as an extra copy', () => {
+    const name = 'Vanguard FTSE All-World UCITS ETF';
+    const incoming = draft({
+      assetSymbol: 'NEW',
+      sourceName: name,
+      sourceTickerOrIsin: 'IE00AAA00001',
+      sourceGroupId: 'order-a',
+    });
+    const matched = stored('matched', {
+      assetSymbol: 'OLD',
+      assetId: 'asset-old',
+      assetName: name,
+      sourceTickerOrIsin: 'IE00AAA00001',
+      sourceGroupId: 'order-a',
+    });
+    const conflictingIsin = stored('extra-isin', {
+      assetSymbol: 'OLD2',
+      assetId: 'asset-old2',
+      assetName: name,
+      sourceTickerOrIsin: 'IE00BBB00002',
+      sourceGroupId: 'order-a',
+    });
+    const conflictingGroup = stored('extra-group', {
+      assetSymbol: 'OLD3',
+      assetId: 'asset-old3',
+      assetName: name,
+      sourceTickerOrIsin: 'IE00AAA00001',
+      sourceGroupId: 'order-b',
+    });
+    const report = matchExistingActivities(
+      [incoming],
+      [matched, conflictingIsin, conflictingGroup],
+    );
+    expect(report.matches).toEqual([{ kind: 'existing', existingId: 'matched' }]);
+    expect(report.extraCopies).toEqual([]);
+  });
+
   it('matches legacy cross-symbol copies as a multiset up to the smaller side', () => {
     const name = 'Vanguard FTSE All-World UCITS ETF';
     const first = draft({ assetSymbol: 'NEWETF', sourceName: name });

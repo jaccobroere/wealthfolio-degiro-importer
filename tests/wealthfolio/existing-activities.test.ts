@@ -140,13 +140,13 @@ describe('existing-activities adapter', () => {
     expect(mapped[1]).toMatchObject({
       id: 'imported',
       sourceTickerOrIsin: 'IE00B3XXRP09',
-      sourceGroupId: 'order-1',
+      sourceGroupId: null,
     });
     expect(mapped[2]?.sourceTickerOrIsin).toBeNull();
     expect(mapped[2]?.sourceGroupId).toBeNull();
   });
 
-  it('does not overwrite explicit owned metadata on siblings', () => {
+  it('does not overwrite explicit owned metadata or propagate group ids to siblings', () => {
     const seed = seededActivity('acct-1', 'seed-fp', {
       id: 'seed',
       assetId: 'asset-vusa',
@@ -178,16 +178,65 @@ describe('existing-activities adapter', () => {
 
     const mapped = toExistingActivities([seed, sibling]);
 
-    // Explicit values stay in place; missing fields may inherit the unique
-    // sibling value for that field.
+    // Explicit values stay in place; the seed does not inherit the sibling's
+    // order id (group ids identify an event, not the asset).
     expect(mapped[0]).toMatchObject({
       sourceTickerOrIsin: 'IE00SEED0001',
-      sourceGroupId: 'own-order',
+      sourceGroupId: null,
     });
     expect(mapped[1]).toMatchObject({
       sourceTickerOrIsin: 'IE00SEED0001',
       sourceGroupId: 'own-order',
     });
+  });
+
+  it('does not leak an order id to a dividend sibling and still matches via source ISIN', () => {
+    const seed = seededActivity('acct-1', 'seed-fp', {
+      id: 'seed',
+      assetId: 'asset-vusa',
+      assetSymbol: 'OLD',
+      metadata: {
+        metadataVersion: 1,
+        importerId: IMPORTER_ID,
+        importerVersion: '1.6.2',
+        sourceSchemaVersion: '1',
+        sourceType: 'degiro-account-statement-csv',
+        sourceFingerprint: 'seed-fp',
+        sourceRowNumbers: [1],
+        sourceTickerOrIsin: 'IE00B3XXRP09',
+        sourceGroupId: 'order-trade',
+      },
+    });
+    const dividendSibling = seededActivity('acct-1', 'dividend-fp', {
+      id: 'dividend',
+      activityType: 'DIVIDEND',
+      date: new Date('2024-02-01T05:57:00.000Z'),
+      quantity: '1',
+      unitPrice: '10',
+      amount: '10',
+      assetSymbol: 'OLD',
+      assetId: 'asset-vusa',
+      metadata: undefined,
+    });
+
+    const mapped = toExistingActivities([seed, dividendSibling]);
+    expect(mapped[1]).toMatchObject({
+      sourceTickerOrIsin: 'IE00B3XXRP09',
+      sourceGroupId: null,
+    });
+
+    const incoming: MatchableActivity = {
+      activityType: 'DIVIDEND',
+      date: '2024-02-01T05:57:00.000Z',
+      quantity: '1',
+      unitPrice: '10',
+      amount: '10',
+      currency: 'EUR',
+      assetSymbol: 'NEW',
+      sourceTickerOrIsin: 'IE00B3XXRP09',
+    };
+    const report = matchExistingActivities([incoming], mapped);
+    expect(report.matches).toEqual([{ kind: 'existing', existingId: 'dividend' }]);
   });
 
   it('propagates nothing for a field with conflicting values in the same asset group', () => {
@@ -271,6 +320,50 @@ describe('existing-activities adapter', () => {
     expect(mapped[1]?.sourceGroupId).toBeNull();
   });
 
+  it('excludes foreign-metadata siblings from propagation as targets and sources', () => {
+    const seed = seededActivity('acct-1', 'seed-fp', {
+      id: 'seed',
+      assetId: 'asset-vusa',
+      metadata: {
+        metadataVersion: 1,
+        importerId: IMPORTER_ID,
+        importerVersion: '1.6.2',
+        sourceSchemaVersion: '1',
+        sourceType: 'degiro-account-statement-csv',
+        sourceFingerprint: 'seed-fp',
+        sourceRowNumbers: [1],
+        sourceTickerOrIsin: 'IE00SEED0001',
+      },
+    });
+    const normalSibling = seededActivity('acct-1', 'normal-fp', {
+      id: 'normal',
+      assetId: 'asset-vusa',
+      metadata: undefined,
+    });
+    const foreignSibling = seededActivity('acct-1', 'foreign-sibling-fp', {
+      id: 'foreign-sibling',
+      assetId: 'asset-vusa',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'revolut-importer',
+        importerVersion: '0.1.0',
+        sourceSchemaVersion: '1',
+        sourceType: 'revolut-investment-csv',
+        sourceFingerprint: 'foreign-sibling-fp',
+        sourceRowNumbers: [2],
+        sourceTickerOrIsin: 'IE00FOREIGN',
+        sourceGroupId: 'foreign-order',
+      },
+    });
+
+    const mapped = toExistingActivities([seed, normalSibling, foreignSibling]);
+
+    expect(mapped[0]?.sourceTickerOrIsin).toBe('IE00SEED0001');
+    expect(mapped[1]?.sourceTickerOrIsin).toBe('IE00SEED0001');
+    expect(mapped[2]?.sourceTickerOrIsin).toBeNull();
+    expect(mapped[2]?.sourceGroupId).toBeNull();
+  });
+
   it('maps draft source identity and product name consistently', () => {
     const mapped = toMatchable(
       baseDraft({
@@ -301,5 +394,11 @@ describe('existing-activities adapter', () => {
       }),
     );
     expect(grouped.sourceGroupId).toBe('order-1');
+
+    const whitespaceIsin = toMatchable(baseDraft({ isin: '   ', symbol: 'VUSA' }));
+    expect(whitespaceIsin.sourceTickerOrIsin).toBe('VUSA');
+
+    const paddedIsin = toMatchable(baseDraft({ isin: '  IE00B3XXRP09  ' }));
+    expect(paddedIsin.sourceTickerOrIsin).toBe('IE00B3XXRP09');
   });
 });

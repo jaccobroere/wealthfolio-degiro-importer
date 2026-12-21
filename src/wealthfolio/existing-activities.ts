@@ -41,23 +41,26 @@ function uniqueOwnedValue(values: readonly (string | null)[]): string | undefine
  *
  * Sibling propagation: most rows persisted through `activities.import` carry
  * no metadata, while seed rows (and FX pairs) persisted through `saveMany` do.
- * Within an `assetId`, the unique owned `sourceTickerOrIsin` / `sourceGroupId`
- * is propagated to siblings that lack their own value, so a re-import can
- * still prove the source identity when the metadata-bearing seed row is
- * outside the current import range. Explicit owned metadata is never
- * overwritten, asset groups with conflicting values propagate neither value
- * for that field, and foreign importer metadata is never used.
+ * Within an `assetId`, the unique owned `sourceTickerOrIsin` is propagated to
+ * siblings that lack their own value, so a re-import can still prove the
+ * source identity when the metadata-bearing seed row is outside the current
+ * import range. `sourceGroupId` identifies a specific order/event, not an
+ * asset property, so it is never propagated to siblings. Explicit owned
+ * metadata is never overwritten, asset groups with conflicting ticker/ISIN
+ * values propagate nothing for that field, and activities carrying foreign
+ * importer metadata are excluded from propagation as both sources and targets.
  */
 export function toExistingActivities(activities: ActivityDetails[]): ExistingActivityLike[] {
   interface Entry {
     mapped: ExistingActivityLike;
     ownTickerOrIsin: string | null;
-    ownGroupId: string | null;
+    foreignMetadata: boolean;
   }
 
   const entries: Entry[] = activities.map((a) => {
     const meta = readActivityMetadata(a);
     const owned = isOwnedByThisImporter(meta) ? meta : undefined;
+    const foreignMetadata = meta !== undefined && owned === undefined;
     const sourceTickerOrIsin = ownedString(owned, 'sourceTickerOrIsin');
     const sourceGroupId = ownedString(owned, 'sourceGroupId');
     return {
@@ -78,12 +81,13 @@ export function toExistingActivities(activities: ActivityDetails[]): ExistingAct
         sourceGroupId,
       },
       ownTickerOrIsin: sourceTickerOrIsin,
-      ownGroupId: sourceGroupId,
+      foreignMetadata,
     };
   });
 
   const byAssetId = new Map<string, Entry[]>();
   for (const entry of entries) {
+    if (entry.foreignMetadata) continue;
     const assetId = (entry.mapped.assetId ?? '').trim();
     if (!assetId) continue;
     const group = byAssetId.get(assetId) ?? [];
@@ -94,13 +98,10 @@ export function toExistingActivities(activities: ActivityDetails[]): ExistingAct
   for (const group of byAssetId.values()) {
     if (group.length < 2) continue;
     const tickerOrIsin = uniqueOwnedValue(group.map((entry) => entry.ownTickerOrIsin));
-    const groupId = uniqueOwnedValue(group.map((entry) => entry.ownGroupId));
+    if (tickerOrIsin === undefined) continue;
     for (const entry of group) {
-      if (entry.mapped.sourceTickerOrIsin === null && tickerOrIsin !== undefined) {
+      if (entry.mapped.sourceTickerOrIsin === null) {
         entry.mapped.sourceTickerOrIsin = tickerOrIsin;
-      }
-      if (entry.mapped.sourceGroupId === null && groupId !== undefined) {
-        entry.mapped.sourceGroupId = groupId;
       }
     }
   }

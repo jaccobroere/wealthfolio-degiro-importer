@@ -97,8 +97,8 @@ export function draftSourceIdentity(draft: {
   group?: { orderId?: string };
 }): Pick<MatchableActivity, 'sourceTickerOrIsin' | 'sourceGroupId'> {
   const groupId = draft.sourceGroupId ?? draft.group?.orderId;
-  const sourceTickerOrIsin =
-    draft.isin ?? (isInstrumentSymbol(draft.symbol) ? draft.symbol : undefined);
+  const isin = draft.isin?.trim();
+  const sourceTickerOrIsin = isin || (isInstrumentSymbol(draft.symbol) ? draft.symbol : undefined);
   return {
     ...(groupId ? { sourceGroupId: groupId } : {}),
     ...(sourceTickerOrIsin ? { sourceTickerOrIsin } : {}),
@@ -231,6 +231,21 @@ function sameSourceIdentity(a: MatchableActivity, e: ExistingActivityLike): bool
   return !!aTicker && aTicker === eTicker;
 }
 
+/**
+ * True when both sides carry explicit source identity metadata that proves
+ * they are different events: conflicting non-empty group ids or conflicting
+ * non-empty source ticker/ISIN values. Such conflicts must never be
+ * overridden by the name-based fallback.
+ */
+function hasConflictingSourceIdentity(a: MatchableActivity, e: ExistingActivityLike): boolean {
+  const aGroup = normSymbol(a.sourceGroupId);
+  const eGroup = normSymbol(e.sourceGroupId);
+  if (aGroup && eGroup && aGroup !== eGroup) return true;
+  const aTicker = normSymbol(a.sourceTickerOrIsin);
+  const eTicker = normSymbol(e.sourceTickerOrIsin);
+  return !!aTicker && !!eTicker && aTicker !== eTicker;
+}
+
 /** Lowercased alphanumeric token set of a product name. */
 function nameTokens(name: string | null | undefined): Set<string> {
   const normalized = (name ?? '').normalize('NFKC').toLowerCase();
@@ -316,6 +331,7 @@ function isCrossSymbolExtraCopy(
     const refs = learnedAssets.get(sourceId);
     if (refs?.some((ref) => sameAssetRef(e, ref))) return true;
   }
+  if (hasConflictingSourceIdentity(a, e)) return false;
   if (batchSymbols.has(eSym)) return false;
   return namesCorroborate(a.sourceName, e.assetName);
 }
@@ -466,6 +482,7 @@ export function matchExistingActivities(
       const index = incomingIndexes[k]!;
       const e = existingList[k]!;
       if (consumed.has(e.id)) continue;
+      if (hasConflictingSourceIdentity(activities[index]!, e)) continue;
       if (!namesCorroborate(activities[index]!.sourceName, e.assetName)) continue;
       consume(index, e);
     }
