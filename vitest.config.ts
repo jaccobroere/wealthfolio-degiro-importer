@@ -6,8 +6,8 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     exclude: ['tests/acceptance/**', 'tests/integration/**', 'tests/e2e/**', 'node_modules/**'],
-    // The fixture-wide preview parity test runs the real pipeline once per row
-    // and can exceed Vitest's 5s default on slow or loaded machines.
+    // Pipeline/fixture parity tests run the real pipeline repeatedly and can
+    // exceed Vitest's 5s default under parallel load.
     testTimeout: 20000,
   },
 });

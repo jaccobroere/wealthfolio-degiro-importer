@@ -15,11 +15,10 @@
  * current resolutions, and callbacks. The page performs the actual host API
  * calls (searchTicker, getImportMapping) in effects/handlers.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Button, Badge } from '@wealthfolio/ui';
-import { AlertCircle, CheckCircle2, HelpCircle, Search, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, HelpCircle, Search, Loader2, Settings2 } from 'lucide-react';
 import type { SecurityContext, SymbolResolution, UploadSummary } from '../state/import-state';
-import { parseExchangeList } from '../mapping/listing-choice';
 
 /** One ranked search result, as shown for manual confirmation. */
 export interface RankedResultView {
@@ -58,23 +57,26 @@ export interface MappingStepProps {
   onForgetSavedMapping: (sourceTickerOrIsin: string) => void;
   /** Accept the suggested listing for every unresolved security. */
   onAcceptAllSuggested: () => Promise<void>;
-  /** Whether a search is in progress for a symbol. */
-  searchingFor: string | null;
+  /** Whether a search is in progress, keyed by security source key. */
+  searchingSources: Record<string, boolean>;
   /** Ranked search results per security. */
   rankedResults: Record<string, RankedResultView[]>;
+  /** Search failures per security. */
+  searchErrors: Record<string, string>;
   /** Statement name and traded currency per security. */
   securityContexts: Record<string, SecurityContext>;
-  /** Exchange MICs in order of preference. */
-  preferredExchanges: string[];
-  onSavePreferredExchanges: (exchanges: string[]) => Promise<void>;
   /** Number of mappings this add-on remembers for the account. */
   rememberedCount: number;
-  /** Forget every remembered mapping of this add-on for the account. */
-  onForgetAllMappings: () => Promise<void>;
+  /** Open the top-level mappings & settings panel. */
+  onOpenSettings: () => void;
   /** Persistence failure from the host-owned mapping document. */
   mappingError: string | null;
   /** Whether saved mappings are being loaded. */
   loadingMappings: boolean;
+  /** Failure loading the account's mapping document, if any. */
+  mappingsLoadError: string | null;
+  /** Retry loading the account's mapping document. */
+  onRetryLoadMappings: () => void;
   /** Whether the one-result bulk acceptance is in progress. */
   acceptingSuggestedMappings: boolean;
   /** Continue to review (only enabled when all symbols resolved). */
@@ -95,15 +97,16 @@ export function MappingStep(props: MappingStepProps): ReactElement {
     onConfirmSymbol,
     onForgetSavedMapping,
     onAcceptAllSuggested,
-    searchingFor,
+    searchingSources,
     rankedResults,
+    searchErrors,
     securityContexts,
-    preferredExchanges,
-    onSavePreferredExchanges,
     rememberedCount,
-    onForgetAllMappings,
+    onOpenSettings,
     mappingError,
     loadingMappings,
+    mappingsLoadError,
+    onRetryLoadMappings,
     acceptingSuggestedMappings,
     onContinue,
     onBack,
@@ -128,24 +131,73 @@ export function MappingStep(props: MappingStepProps): ReactElement {
 
       <AccountSelect accounts={accounts} accountId={accountId} onChange={onSelectAccount} />
 
-      {loadingMappings ? (
-        <p className="text-sm text-muted-foreground flex items-center gap-1.5">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading saved mappings…
+      {accountId ? (
+        <div
+          className="rounded-md border border-border p-3 space-y-2"
+          data-testid="mapping-settings-summary"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {loadingMappings ? (
+              <p
+                className="text-sm text-muted-foreground flex items-center gap-1.5"
+                role="status"
+                aria-live="polite"
+                data-testid="mapping-settings-loading"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading remembered mappings…
+              </p>
+            ) : mappingsLoadError ? (
+              <div className="space-y-1.5">
+                <p
+                  className="text-sm text-destructive flex items-start gap-1.5"
+                  role="alert"
+                  data-testid="mapping-load-error"
+                >
+                  <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                  {mappingsLoadError}
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onRetryLoadMappings}
+                  disabled={loadingMappings}
+                  data-testid="retry-load-mappings-summary"
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {rememberedCount > 0
+                  ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
+                  : 'No remembered mappings for this account yet.'}
+              </p>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenSettings}
+              aria-controls="mappings-settings-panel"
+              data-testid="manage-mappings-settings"
+            >
+              <Settings2 className="h-4 w-4" />
+              Manage mappings &amp; settings
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {mappingError ? (
+        <p
+          className="text-sm text-destructive flex items-start gap-1.5"
+          role="alert"
+          data-testid="mapping-error"
+        >
+          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+          {mappingError}
         </p>
       ) : null}
-
-      {accountId && instrumentSymbols.length > 0 ? (
-        <MappingSettings
-          preferredExchanges={preferredExchanges}
-          onSave={onSavePreferredExchanges}
-          rememberedCount={rememberedCount}
-          onForgetAll={onForgetAllMappings}
-          disabled={acceptingSuggestedMappings}
-        />
-      ) : null}
-
-      {mappingError ? <p className="text-sm text-destructive">{mappingError}</p> : null}
 
       {accountId && instrumentSymbols.length > 0 ? (
         <div className="space-y-3">
@@ -173,14 +225,15 @@ export function MappingStep(props: MappingStepProps): ReactElement {
           <div className="space-y-2">
             {instrumentSymbols.map((sym) => (
               <SymbolRow
-                key={sym}
+                key={`${accountId ?? 'no-account'}:${sym}`}
                 symbol={sym}
                 resolution={symbolResolutions[sym] ?? { status: 'pending' }}
                 context={securityContexts[sym]}
                 onSearch={(query) => onSearchSymbol(sym, query)}
                 onConfirm={(idx) => onConfirmSymbol(sym, idx)}
                 onForgetSavedMapping={() => onForgetSavedMapping(sym)}
-                searching={searchingFor === sym || acceptingSuggestedMappings}
+                searching={!!searchingSources[sym] || acceptingSuggestedMappings}
+                searchError={searchErrors[sym] ?? null}
                 searchResults={rankedResults[sym] ?? null}
               />
             ))}
@@ -260,6 +313,7 @@ interface SymbolRowProps {
   onConfirm: (resultIndex: number) => void;
   onForgetSavedMapping: () => void;
   searching: boolean;
+  searchError: string | null;
   searchResults: RankedResultView[] | null;
 }
 
@@ -271,6 +325,7 @@ function SymbolRow({
   onConfirm,
   onForgetSavedMapping,
   searching,
+  searchError,
   searchResults,
 }: SymbolRowProps): ReactElement {
   const [showResults, setShowResults] = useState(false);
@@ -323,6 +378,7 @@ function SymbolRow({
           className="flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (searching) return;
             if (query.trim()) onSearch(query.trim());
           }}
         >
@@ -330,8 +386,9 @@ function SymbolRow({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            disabled={searching}
             placeholder="Search another ticker or name, e.g. IWDA.AS"
-            className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm"
+            className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50"
             aria-label={`Custom search for ${symbol}`}
             data-testid={`custom-query-${symbol}`}
           />
@@ -347,7 +404,25 @@ function SymbolRow({
         </form>
       ) : null}
 
-      {open && hasResults ? (
+      {open && searching ? (
+        <p
+          className="text-xs text-muted-foreground flex items-center gap-1.5"
+          role="status"
+          aria-live="polite"
+          data-testid={`searching-${symbol}`}
+        >
+          <Loader2 className="h-3 w-3 animate-spin" />
+          Searching listings…
+        </p>
+      ) : null}
+
+      {open && !searching && searchError ? (
+        <p className="text-xs text-destructive" role="alert" data-testid={`search-error-${symbol}`}>
+          {searchError}
+        </p>
+      ) : null}
+
+      {open && !searching && !searchError && hasResults ? (
         <div className="space-y-1" data-testid={`search-results-${symbol}`}>
           <p className="text-xs text-muted-foreground">
             {searchResults.length} listing(s), best match first — select the one you hold:
@@ -356,11 +431,13 @@ function SymbolRow({
             <button
               key={`${r.providerSymbolLabel}-${r.exchangeMic ?? r.exchange}-${i}`}
               type="button"
+              disabled={searching}
               onClick={() => {
+                if (searching) return;
                 onConfirm(i);
                 setShowResults(false);
               }}
-              className={`w-full text-left text-sm border rounded px-2 py-1 hover:bg-accent ${
+              className={`w-full text-left text-sm border rounded px-2 py-1 hover:bg-accent disabled:pointer-events-none disabled:opacity-50 ${
                 r.suggested ? 'border-success' : 'border-border'
               } ${r.sameInstrument ? '' : 'opacity-70'}`}
               data-testid={`search-result-${symbol}-${i}`}
@@ -388,7 +465,7 @@ function SymbolRow({
         </div>
       ) : null}
 
-      {open && searchResults && searchResults.length === 0 ? (
+      {open && !searching && !searchError && searchResults && searchResults.length === 0 ? (
         <p className="text-xs text-destructive" data-testid={`no-results-${symbol}`}>
           No results found. Try another ticker or the name above.
         </p>
@@ -416,106 +493,6 @@ function SymbolRow({
           </Button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** Exchange preference and "forget remembered mappings" for the account. */
-function MappingSettings({
-  preferredExchanges,
-  onSave,
-  rememberedCount,
-  onForgetAll,
-  disabled,
-}: {
-  preferredExchanges: string[];
-  onSave: (exchanges: string[]) => Promise<void>;
-  rememberedCount: number;
-  onForgetAll: () => Promise<void>;
-  disabled: boolean;
-}): ReactElement {
-  const [text, setText] = useState(preferredExchanges.join(', '));
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setText(preferredExchanges.join(', ')), [preferredExchanges]);
-  const dirty = parseExchangeList(text).join(',') !== preferredExchanges.join(',');
-
-  return (
-    <div className="rounded-md border border-border p-3 space-y-3" data-testid="mapping-settings">
-      <form
-        className="space-y-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void onSave(parseExchangeList(text));
-        }}
-      >
-        <label className="text-sm font-medium" htmlFor="preferred-exchanges">
-          Preferred exchanges
-        </label>
-        <div className="flex items-center gap-2">
-          <input
-            id="preferred-exchanges"
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="flex-1 h-8 rounded-md border border-input bg-background px-2 text-sm font-mono"
-            data-testid="preferred-exchanges"
-          />
-          <Button type="submit" variant="outline" size="sm" disabled={!dirty || disabled}>
-            Save
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Exchange codes (MIC) in order of preference, e.g. XAMS (Amsterdam), XETR (Xetra), XPAR
-          (Paris), XMIL (Milan), XLON (London). Listings in the currency you traded in always come
-          first. Saved for this account.
-        </p>
-      </form>
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <p className="text-xs text-muted-foreground flex-1">
-          {rememberedCount > 0
-            ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
-            : 'No remembered mappings for this account.'}
-        </p>
-        {confirming ? (
-          <>
-            <span className="text-xs">Forget all {rememberedCount} for this account?</span>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy || disabled}
-              onClick={() => {
-                setBusy(true);
-                onForgetAll()
-                  .catch(() => {
-                    // Nothing changed; the button can be used again.
-                  })
-                  .finally(() => {
-                    setBusy(false);
-                    setConfirming(false);
-                  });
-              }}
-              data-testid="confirm-forget-all-mappings"
-            >
-              Forget all
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={rememberedCount === 0 || disabled}
-            onClick={() => setConfirming(true)}
-            data-testid="forget-all-mappings"
-          >
-            Forget remembered mappings
-          </Button>
-        )}
-      </div>
     </div>
   );
 }

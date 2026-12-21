@@ -62,6 +62,7 @@ describe('DEGIRO importer page', () => {
       expect(screen.getByTestId('parsed-activity-count').textContent).toBe('12 activities');
       expect(screen.getByTestId('parsed-activity-type-BUY').textContent).toBe('BUY: 1');
       expect(host.saveManyCalls).toHaveLength(0);
+      expect(host.saveImportMappingCalls).toHaveLength(0);
       expect(host.savedMapping).toBeUndefined();
     } finally {
       reader.restore();

@@ -127,6 +127,7 @@ describe('DEGIRO listing choice', () => {
       },
     });
     try {
+      await user.click(await screen.findByTestId('mappings-settings-toggle'));
       const forget = await screen.findByTestId('forget-all-mappings');
       await waitFor(() => expect((forget as HTMLButtonElement).disabled).toBe(false));
       await user.click(forget);
