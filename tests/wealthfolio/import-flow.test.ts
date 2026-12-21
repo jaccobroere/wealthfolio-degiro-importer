@@ -103,6 +103,61 @@ describe('DEGIRO adapter: idempotent import flow', () => {
     expect(host.storedActivities).toHaveLength(2);
   });
 
+  it('skips a previously seeded trade even when the reviewed listing symbol changes', async () => {
+    const GRID = { id: 'asset-grid', symbol: 'GRID', exchangeMic: 'XETR' };
+    const OTHER = { id: 'asset-other', symbol: 'IE000J80JTL1', exchangeMic: 'XSTU' };
+    const stored = seededActivity('acct-1', 'seed-grid-buy', {
+      activityType: 'BUY',
+      date: new Date('2026-11-09T10:49:00.000Z'),
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      fee: '0',
+      currency: 'EUR',
+      assetSymbol: 'GRID',
+      assetId: 'asset-grid',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'degiro-importer',
+        importerVersion: '1.6.2',
+        sourceSchemaVersion: '1',
+        sourceType: 'degiro-account-statement-csv',
+        sourceFingerprint: 'seed-grid-buy',
+        sourceRowNumbers: [1],
+        sourceGroupId: 'order-9nov',
+        sourceTickerOrIsin: 'IE000J80JTL1',
+      },
+    });
+    const host = createFakeHost({ assets: [GRID, OTHER], activities: [stored] });
+    const draft = buyDraft({
+      date: '2026-11-09T11:49:00+01:00',
+      isin: 'IE000J80JTL1',
+      symbol: 'IE000J80JTL1',
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      currency: 'EUR',
+      group: {
+        orderId: 'order-9nov',
+        tradeSourceRowNumbers: [1],
+        feeSourceRowNumbers: [],
+        fillCount: 1,
+      },
+    });
+    const result = await runImport(host.api, 'acct-1', [draft], async () => ({
+      id: 'asset-other',
+      symbol: 'IE000J80JTL1',
+      exchangeMic: 'XSTU',
+      quoteCcy: 'EUR',
+      instrumentType: 'MUTUALFUND',
+    }));
+    expect(result.created).toBe(0);
+    expect(result.attempted).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+    expect(host.importCalls).toHaveLength(0);
+    expect(host.saveManyCalls).toHaveLength(0);
+  });
+
   it('still honors host-reported duplicates for rows it could not match', async () => {
     const host = createFakeHost({ assets: [AAPL] });
     await runImport(host.api, 'acct-1', [buyDraft()]);

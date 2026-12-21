@@ -23,7 +23,7 @@ export interface DuplicateIndex {
  * Read the metadata of an activity as a record. The host may store metadata
  * as a string or an object; normalize to an object.
  */
-function readMetadata(
+export function readActivityMetadata(
   activity: Pick<ActivityDetails, 'metadata'>,
 ): Record<string, unknown> | undefined {
   const meta = activity.metadata as unknown;
@@ -60,7 +60,7 @@ export function buildDuplicateIndex(
   const importedFingerprints = new Set<string>();
   const importedOverlapKeys = new Set<string>();
   for (const activity of activities) {
-    const meta = readMetadata(activity);
+    const meta = readActivityMetadata(activity);
     if (!isOwnedByThisImporter(meta)) continue;
     const fp = meta?.sourceFingerprint;
     if (typeof fp === 'string' && fp.length > 0) importedFingerprints.add(fp);

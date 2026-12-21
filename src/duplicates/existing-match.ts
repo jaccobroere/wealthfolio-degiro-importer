@@ -45,6 +45,10 @@ export interface ExistingActivityLike {
   assetId?: string | null;
   assetName?: string | null;
   exchangeMic?: string | null;
+  /** Importer metadata: source broker identifier (usually the ISIN). */
+  sourceTickerOrIsin?: string | null;
+  /** Importer metadata: source order/group identifier for grouped trades. */
+  sourceGroupId?: string | null;
 }
 
 /** Minimal view of a statement activity to be matched. */
@@ -57,6 +61,10 @@ export interface MatchableActivity {
   currency: string;
   /** Reviewed canonical symbol for instrument activities; undefined for cash. */
   assetSymbol?: string;
+  /** Source broker identifier carried by the statement row (ISIN/ticker). */
+  sourceTickerOrIsin?: string;
+  /** Source order/group identifier for grouped trades. */
+  sourceGroupId?: string;
 }
 
 /** How one statement activity relates to the account. */
@@ -147,6 +155,26 @@ function normSymbol(symbol: string | null | undefined): string {
   return (symbol ?? '').trim().toUpperCase();
 }
 
+/**
+ * True when two copies of the same economic event can be proven to share a
+ * source identity even though their reviewed listing symbols differ.
+ *
+ * A later import may resolve an ISIN to a different listing (or a saved
+ * mapping may be corrected), so the stored activity and the fresh draft need
+ * not use the same ticker. Metadata recorded by this importer at seed time
+ * carries the broker order id or source ISIN; those are stable across exports
+ * and mappings. Conflicting order ids are treated as different orders, never
+ * as a match by ticker alone.
+ */
+function sameSourceIdentity(a: MatchableActivity, e: ExistingActivityLike): boolean {
+  const aGroup = normSymbol(a.sourceGroupId);
+  const eGroup = normSymbol(e.sourceGroupId);
+  if (aGroup && eGroup) return aGroup === eGroup;
+  const aTicker = normSymbol(a.sourceTickerOrIsin);
+  const eTicker = normSymbol(e.sourceTickerOrIsin);
+  return !!aTicker && aTicker === eTicker;
+}
+
 /** True when a stored activity has no security linked. */
 export function isUnlinked(e: ExistingActivityLike): boolean {
   return normSymbol(e.assetSymbol) === '' && (e.assetId ?? '').trim() === '';
@@ -181,7 +209,9 @@ export function matchExistingActivities(
   const keys = activities.map((a) => contentKey(a));
 
   // Pass 1: same security (or both cash). Pass 2: one side has no security.
-  for (const pass of [1, 2] as const) {
+  // Pass 3: different mapped symbol, but the stored activity proves it is the
+  // same source event through order-id or source-ISIN metadata.
+  for (const pass of [1, 2, 3] as const) {
     activities.forEach((a, i) => {
       if (matches[i]!.kind !== 'new') return;
       const key = keys[i];
@@ -191,7 +221,8 @@ export function matchExistingActivities(
         if (consumed.has(e.id)) return false;
         const have = isUnlinked(e) ? '' : normSymbol(e.assetSymbol);
         if (pass === 1) return have === wanted;
-        return (have === '') !== (wanted === '');
+        if (pass === 2) return (have === '') !== (wanted === '');
+        return wanted !== '' && have !== '' && have !== wanted && sameSourceIdentity(a, e);
       });
       if (!candidate) return;
       consumed.add(candidate.id);

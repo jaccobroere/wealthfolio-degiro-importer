@@ -92,6 +92,82 @@ describe('matchExistingActivities', () => {
     expect(report.extraCopies).toEqual([]);
   });
 
+  it('matches the same trade across a changed listing symbol via stored source identity', () => {
+    const buy = draft({
+      activityType: 'BUY',
+      date: '2026-11-09T11:49:00+01:00',
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      assetSymbol: 'IE000J80JTL1',
+      sourceTickerOrIsin: 'IE000J80JTL1',
+      sourceGroupId: 'order-9nov',
+    });
+    const copy = stored('grid', {
+      activityType: 'BUY',
+      date: '2026-11-09T10:49:00.000Z',
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      assetSymbol: 'GRID',
+      assetId: 'asset-grid',
+      sourceTickerOrIsin: 'IE000J80JTL1',
+      sourceGroupId: 'order-9nov',
+    });
+    const report = matchExistingActivities([buy], [copy]);
+    expect(report.matches).toEqual([{ kind: 'existing', existingId: 'grid' }]);
+    expect(report.counts).toMatchObject({ new: 0, existing: 1 });
+  });
+
+  it('matches a standalone event by source ISIN even when the symbol changed', () => {
+    const div = draft({
+      date: '2025-04-03T07:33:00+02:00',
+      quantity: '1',
+      unitPrice: '13.79',
+      amount: '13.79',
+      currency: 'USD',
+      assetSymbol: 'VUSA',
+      sourceTickerOrIsin: 'IE00B3XXRP09',
+    });
+    const copy = stored('other-listing', {
+      date: '2025-04-03T05:33:00.000Z',
+      quantity: null,
+      unitPrice: null,
+      amount: '13.79',
+      currency: 'USD',
+      assetSymbol: 'VUSA.AS',
+      assetId: 'asset-vusa',
+      sourceTickerOrIsin: 'IE00B3XXRP09',
+    });
+    expect(matchExistingActivities([div], [copy]).matches[0]).toEqual({
+      kind: 'existing',
+      existingId: 'other-listing',
+    });
+  });
+
+  it('does not match different securities when stored order ids conflict', () => {
+    const buy = draft({
+      activityType: 'BUY',
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      assetSymbol: 'GRID',
+      sourceTickerOrIsin: 'IE000J80JTL1',
+      sourceGroupId: 'order-new',
+    });
+    const copy = stored('old', {
+      activityType: 'BUY',
+      quantity: '21',
+      unitPrice: '48.35523809523809',
+      amount: '1018.46',
+      assetSymbol: 'IE000J80JTL1',
+      assetId: 'asset-other',
+      sourceTickerOrIsin: 'IE000J80JTL1',
+      sourceGroupId: 'order-old',
+    });
+    expect(matchExistingActivities([buy], [copy]).matches[0]?.kind).toBe('new');
+  });
+
   it('is a multiset match for genuinely repeated bookkeeping rows', () => {
     const fee = draft({
       activityType: 'FEE',
