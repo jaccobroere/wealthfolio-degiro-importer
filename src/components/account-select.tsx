@@ -50,7 +50,13 @@ export function AccountSelect({
         <Landmark className="h-4 w-4" />
         {label}
       </label>
-      <Select value={accountId ?? ''} onValueChange={onChange} disabled={disabled}>
+      <Select
+        value={accountId ?? ''}
+        onValueChange={(value) => {
+          if (value !== null) onChange(value);
+        }}
+        disabled={disabled}
+      >
         <SelectTrigger id={selectId} data-testid={triggerTestId} disabled={disabled}>
           <SelectValue placeholder="Select an account…" />
         </SelectTrigger>

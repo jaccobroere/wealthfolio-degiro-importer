@@ -3,7 +3,7 @@
 Import a DEGIRO **Account statement** CSV into Wealthfolio with a review step
 for symbols, reconciliation before writing, and duplicate-safe imports.
 
-This addon is designed for Wealthfolio 3.6.1+. It reads a file exported from
+This addon is designed for Wealthfolio 3.12.0+. It reads a file exported from
 DEGIRO locally; it does not connect to DEGIRO and does not send your statement
 to a service.
 
@@ -11,12 +11,12 @@ to a service.
 
 ## Compatibility
 
-- Wealthfolio: >= 3.6.1
-- Add-on SDK: 3.6.x (built against 3.6.1)
+- Wealthfolio: >= 3.12.0
+- Add-on SDK: 3.12.x (built against 3.12.0)
 
 | Component     | Supported version or format                            |
 | ------------- | ------------------------------------------------------ |
-| Wealthfolio   | >= 3.6.1                                               |
+| Wealthfolio   | >= 3.12.0                                              |
 | Addon package | `wealthfolio-degiro-importer-<version>.zip`            |
 | Source file   | DEGIRO **Account statement** CSV                       |
 | License       | MIT; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) |
@@ -101,7 +101,7 @@ guarantees.
 - Cash fixes do not rewrite activities imported by older versions. Validate the
   complete history in a fresh account; overlapping imports will not repair old
   fees, missing conversion legs, or incorrectly signed income automatically.
-- Wealthfolio 3.6.1 normalizes saved amounts to positive values. Negative dividend
+- Wealthfolio normalizes saved amounts to positive values. Negative dividend
   corrections are therefore recorded as cash charges, not negative dividend income.
   This preserves cash but does not correct dividend-income reporting.
 - A full-history cash total can differ from a displayed foreign-currency balance

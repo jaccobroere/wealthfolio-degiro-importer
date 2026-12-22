@@ -1,12 +1,25 @@
 # Wealthfolio integration contract
 
-This addon targets Wealthfolio 3.6.1 and the 3.6.x addon SDK contract.
+This addon targets Wealthfolio 3.12.0 and the 3.12 addon SDK contract.
 
 ## Host capabilities used
 
-- runtime sidebar navigation plus one sandboxed route renderer, both using
-  `/addon/degiro-importer`, with cleanup of the navigation item and addon state
-  on disable;
+The manifest declares `enabled: true`, the durable root route
+`contributes.routes` with id `degiro-importer` (no `path`, mounted by the host
+at `/addons/degiro-importer`), and the matching sidebar link
+`contributes.links.sidebar` (id `degiro-importer`, route `degiro-importer`,
+label `DEGIRO Import`, icon `files`, order `100`). These contributions are
+ingested by the host without executing addon code.
+
+The runtime keeps `ctx.sidebar.addItem(...)` and
+`ctx.router.add({ id: 'degiro-importer', path: '/addons/degiro-importer', render })`
+for compatibility; Wealthfolio 3.12 deduplicates the durable manifest sidebar
+entry against the runtime registration. The addon uses the supported `render`
+callback route model, with cleanup of the runtime navigation item and addon
+state on disable.
+
+Other host capabilities:
+
 - account enumeration for destination selection;
 - activity lookup and import checks for duplicate safety;
 - account-scoped import mapping persistence;
@@ -14,23 +27,24 @@ This addon targets Wealthfolio 3.6.1 and the 3.6.x addon SDK contract.
 - reviewed activity import through `activities.import` after validation and
   reconciliation;
 - bulk activity writes (`activities.saveMany`) only to create a security the
-  host does not know yet: the 3.6.1 import endpoint stores such activities
-  without a security, so one activity per new security is written through the
-  bulk path, which creates the asset.
+  host does not know yet: the import endpoint does not create assets, so one
+  activity per new security is written through the bulk path, which creates
+  the asset.
 
-The manifest declares these permissions and the purpose of each one. The 3.6.1
-host builds add-on navigation at runtime, so this addon calls
-`ctx.sidebar.addItem` as well as `ctx.router.add`.
-Host dependencies are externalized according to `manifest.json`; parser
+The manifest declares the `accounts`, `activities`, and `market-data`
+permissions and the purpose of each one. The legacy baseline `ui` permission
+is omitted: sidebar, router, and lifecycle capabilities are baseline host
+functionality in 3.12. Host dependencies are externalized according to
+`manifest.json` and must exactly match the SDK's `HOST_DEPENDENCIES`; parser
 dependencies are bundled into the release runtime closure.
 
 ## Compatibility policy
 
-The supported host baseline is Wealthfolio 3.6.1. Its sandboxed SDK uses the
-`render` callback route model and runtime sidebar registration; later host
-versions use a different declarative-navigation model. A change to addon
-routes, permission names, activity payloads, or host dependency behavior
-requires an explicit compatibility review and release-note entry.
+The supported host baseline is Wealthfolio 3.12.0. Its sandboxed SDK provides
+manifest-declared durable routes and sidebar links while continuing to support
+runtime sidebar registration and the `render` callback route model. A change
+to addon routes, permission names, activity payloads, or host dependency
+behavior requires an explicit compatibility review and release-note entry.
 
 This file describes the integration boundary for contributors. It is not a
 replacement for Wealthfolio's official addon documentation.

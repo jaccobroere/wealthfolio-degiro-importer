@@ -46,7 +46,7 @@ async function signIn(page: Page): Promise<void> {
  *     count=1, "New Update Available" h2 visible; dashboard dimmed.
  *   - snapshot 3 (/settings/addons): same dialog re-appears.
  *   - snapshot 4 (/settings/accounts): same dialog re-appears.
- *   - snapshot 9 (/addon/...): same dialog re-appears.
+ *   - snapshot 9 (/addons/...): same dialog re-appears.
  *   - snapshot 2 (after dismiss, /): Close dialog count=0; dashboard clean.
  * The X / `Close dialog` button is the most reliable target; "Remind me
  * later" is a fallback. The dialog content has `pointer-events: auto` and
@@ -201,7 +201,7 @@ export async function prepareHost(page: Page): Promise<void> {
 
 /** Upload the synthetic cash fixture and advance it to explicit import confirmation. */
 export async function prepareCashImport(page: Page): Promise<FrameLocator> {
-  await page.goto('/addon/degiro-importer');
+  await page.goto('/addons/degiro-importer');
   const frame = page.frameLocator('iframe');
   await expect(frame.getByRole('heading', { name: 'DEGIRO Importer' })).toBeVisible();
   await frame.getByTestId('file-input').setInputFiles(cashFixture);
@@ -221,7 +221,7 @@ export function getLargeBatchFixturePath(): string {
 
 /** Upload the 250-row large-batch fixture and advance it to explicit import confirmation. */
 export async function prepareLargeBatchImport(page: Page): Promise<FrameLocator> {
-  await page.goto('/addon/degiro-importer');
+  await page.goto('/addons/degiro-importer');
   const frame = page.frameLocator('iframe');
   await expect(frame.getByRole('heading', { name: 'DEGIRO Importer' })).toBeVisible();
   await frame.getByTestId('file-input').setInputFiles(largeBatchFixture);

@@ -49,7 +49,7 @@ describe('DEGIRO importer page', () => {
       render(
         <ImporterPage
           ctx={createAddonContext(host.api)}
-          location={{ pathname: '/addon/degiro-importer', search: '', hash: '', params: {} }}
+          location={{ pathname: '/addons/degiro-importer', search: '', hash: '', params: {} }}
         />,
       );
       await user.upload(
@@ -87,7 +87,7 @@ describe('DEGIRO importer page', () => {
       render(
         <ImporterPage
           ctx={createAddonContext(host.api)}
-          location={{ pathname: '/addon/degiro-importer', search: '', hash: '', params: {} }}
+          location={{ pathname: '/addons/degiro-importer', search: '', hash: '', params: {} }}
         />,
       );
       await user.upload(
@@ -139,7 +139,7 @@ describe('DEGIRO importer page', () => {
       render(
         <ImporterPage
           ctx={createAddonContext(host.api)}
-          location={{ pathname: '/addon/degiro-importer', search: '', hash: '', params: {} }}
+          location={{ pathname: '/addons/degiro-importer', search: '', hash: '', params: {} }}
         />,
       );
       await user.upload(

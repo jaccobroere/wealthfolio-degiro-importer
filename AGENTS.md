@@ -4,7 +4,7 @@ Orientation for coding agents working in this repository.
 
 ## What this is
 
-A Wealthfolio **3.6.1** addon that imports DEGIRO account-statement CSV exports.
+A Wealthfolio **3.12.0** addon that imports DEGIRO account-statement CSV exports.
 Ported from `shuisman/degiro-importer` `v1.0.1`
 (commit `b6fa986a511352d9d14715425f85b197dd12efeb`, MIT). See `NOTICE.md` and
 `UPSTREAM.md`.
