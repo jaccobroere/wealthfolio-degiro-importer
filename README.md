@@ -46,14 +46,16 @@ See the complete [installation guide](docs/INSTALL.md).
 4. Inspect validation messages and the reconciliation summary.
 5. Import only after the review is complete.
 
-Saved mappings are scoped to the selected Wealthfolio account. Repeating the
-same import, or importing overlapping date ranges, is protected by stable row
-fingerprints and import checks. If Wealthfolio rejects a draft, the importer
-shows safe row-level diagnostics without exposing statement data.
-When a remembered mapping no longer matches Wealthfolio's current search,
-the mapping step shows that status and lets you remove it or select a replacement.
-"Forget remembered mappings" clears every mapping this importer saved for the
-selected account.
+Saved mappings are scoped to the selected Wealthfolio account. The
+**Mappings & settings** panel is available from the page header on every step,
+including before uploading a file: choose the account, review every remembered
+mapping (source ISIN/ticker → symbol, exchange MIC, quote currency and instrument
+type), search and replace one, remove one, edit preferred exchanges, or forget
+all mappings for that account. Repeating the same import, or importing
+overlapping date ranges, is protected by stable row fingerprints and content
+checks; when a mapping changes to another listing, existing activities are still
+recognized through their shared source identity. If Wealthfolio rejects a draft,
+the importer shows safe row-level diagnostics without exposing statement data.
 
 ## What is supported
 
