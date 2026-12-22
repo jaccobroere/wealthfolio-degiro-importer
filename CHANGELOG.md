@@ -3,6 +3,14 @@
 Changes that affect users or maintainers are recorded here. Release-specific
 notes live under [`docs/releases/`](docs/releases/).
 
+## 1.7.0 — 2026-12-22
+
+- Added: an always-available **Mappings & settings** panel on every step, including before upload. It shows all remembered mappings for the selected account and supports search/replace, individual removal, preferred exchanges, and forget-all while staying in sync with the mapping wizard.
+- Added: per-source search sequencing and cancellation, load-error retry, account-switch/Back/Reset/bulk-accept race protection, focus/accessibility improvements, and expanded UI tests.
+- Fixed: full-history re-imports no longer duplicate activities when a saved mapping resolves an ISIN to a different listing symbol. Matching now uses persisted importer metadata, sibling source identity, and a guarded fallback for legacy rows, while rejecting conflicting identities and reporting cross-symbol extra copies.
+- Fixed: mapping preview matches import behavior, re-entering mapping re-verifies remembered mappings, failed saves remain retryable, and voided activities suppress re-import.
+- Changed: voided activities are excluded from extra-copy reporting but continue to suppress re-import.
+
 ## 1.6.1 — 2026-09-27
 
 - Fixed: clearing remembered mappings now waits for every in-flight mapping
