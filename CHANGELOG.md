@@ -3,6 +3,15 @@
 Changes that affect users or maintainers are recorded here. Release-specific
 notes live under [`docs/releases/`](docs/releases/).
 
+## 1.8.0 — 2026-12-22
+
+- Changed: modernized the addon manifest and runtime contract for Wealthfolio 3.12.0. The manifest now declares `sdkVersion` and `minWealthfolioVersion` 3.12.0, `enabled: true`, a durable root route (`contributes.routes` id `degiro-importer`), and a matching sidebar link (`contributes.links.sidebar`), while keeping the existing account, activity, and market-data permissions.
+- Changed: removed the legacy baseline `ui` permission, synchronized `hostDependencies` and `package.json` peer dependencies with the SDK 3.12 `HOST_DEPENDENCIES`, and updated development tooling to the 3.12 release line.
+- Changed: the runtime now uses route id `degiro-importer` and the modern `/addons/degiro-importer` namespace. Runtime sidebar and route registration are retained for compatibility with host deduplication, and the supported `render` callback route model is unchanged.
+- Changed: pinned the integration host image to Wealthfolio 3.12.0 and updated manifest validation, tests, and documentation for the new contract.
+- Fixed: adapted the UI account selector to the SDK 3.12 callback signature without changing selection behavior.
+- No change to DEGIRO parsing, mapping, validation, reconciliation, or import logic.
+
 ## 1.7.0 — 2026-12-22
 
 - Added: an always-available **Mappings & settings** panel on every step, including before upload. It shows all remembered mappings for the selected account and supports search/replace, individual removal, preferred exchanges, and forget-all while staying in sync with the mapping wizard.

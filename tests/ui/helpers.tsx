@@ -172,7 +172,7 @@ export async function renderPageToReconcile(hostOptions: FakeHostOptions = {}) {
   const view = render(
     <ImporterPage
       ctx={ctx}
-      location={{ pathname: '/addon/degiro-importer', search: '', hash: '', params: {} }}
+      location={{ pathname: '/addons/degiro-importer', search: '', hash: '', params: {} }}
     />,
   );
 

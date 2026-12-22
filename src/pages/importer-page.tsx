@@ -91,7 +91,7 @@ import { isInstrumentSymbol } from '../domain/activity-draft';
 import { IMPORTER_ID } from '../wealthfolio/types';
 
 export interface ImporterPageProps {
-  /** The 3.6.1 addon context. */
+  /** The Wealthfolio 3.12 addon context. */
   ctx: AddonContext | null;
   /** Route location supplied by the host on each render. */
   location: AddonRouteLocation;

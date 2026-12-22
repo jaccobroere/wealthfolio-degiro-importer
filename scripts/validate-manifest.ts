@@ -7,6 +7,11 @@ type Manifest = {
   main: string;
   sdkVersion: string;
   minWealthfolioVersion: string;
+  enabled?: boolean;
+  contributes?: {
+    routes?: Array<{ id: string; path?: string }>;
+    links?: Record<string, Array<Record<string, unknown>>>;
+  };
   hostDependencies: Record<string, string>;
   permissions: Array<{ category: string; functions: string[]; purpose: string }>;
 };
@@ -18,10 +23,9 @@ const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
 };
 const expectedId = 'degiro-importer';
 const expectedPermissions: Record<string, string[]> = {
-  ui: ['sidebar.addItem', 'router.add', 'onDisable'],
   accounts: ['getAll'],
   // `saveMany` only seeds one activity per security Wealthfolio does not know
-  // yet: the 3.6.1 import endpoint never creates assets.
+  // yet: the import endpoint does not create assets.
   activities: [
     'getAll',
     'checkImport',
@@ -40,8 +44,31 @@ function fail(message: string): never {
 if (manifest.id !== expectedId) fail(`id must be ${expectedId}`);
 if (manifest.version !== packageJson.version) fail('version must match package.json');
 if (manifest.main !== 'dist/addon.js') fail('main must be dist/addon.js');
-if (manifest.sdkVersion !== '3.6.1' || manifest.minWealthfolioVersion !== '3.6.1') {
-  fail('sdkVersion and minWealthfolioVersion must be 3.6.1');
+if (manifest.sdkVersion !== '3.12.0' || manifest.minWealthfolioVersion !== '3.12.0') {
+  fail('sdkVersion and minWealthfolioVersion must be 3.12.0');
+}
+if (manifest.enabled !== true) fail('manifest must declare enabled: true');
+
+// --- manifest-declared durable route + sidebar link -------------------------
+const routes = manifest.contributes?.routes ?? [];
+if (routes.length !== 1) fail('contributes.routes must declare exactly one route');
+if (routes[0]?.id !== expectedId) {
+  fail(`contributes.routes[0].id must be ${expectedId}`);
+}
+if (routes[0]?.path !== undefined) {
+  fail('contributes.routes[0].path must be omitted for the addon root route');
+}
+const sidebarLinks = manifest.contributes?.links?.sidebar ?? [];
+if (sidebarLinks.length !== 1) fail('contributes.links.sidebar must declare exactly one link');
+const expectedSidebarLink = {
+  id: expectedId,
+  route: expectedId,
+  label: 'DEGIRO Import',
+  icon: 'files',
+  order: 100,
+};
+if (JSON.stringify(sidebarLinks[0]) !== JSON.stringify(expectedSidebarLink)) {
+  fail('contributes.links.sidebar[0] must match the approved sidebar link');
 }
 
 // --- host dependencies (single source of truth: SDK HOST_DEPENDENCIES) ------
@@ -64,9 +91,8 @@ const permissions = Object.fromEntries(
 if (JSON.stringify(permissions) !== JSON.stringify(expectedPermissions)) {
   fail('permissions do not match the approved host contract');
 }
-const uiFunctions = permissions.ui ?? [];
-if (!uiFunctions.includes('sidebar.addItem')) {
-  fail('sidebar.addItem must be requested for the Wealthfolio 3.6.1 runtime sidebar');
+if (manifest.permissions.some((permission) => permission.category === 'ui')) {
+  fail('the legacy baseline ui permission must not be declared');
 }
 
 // --- source-level checks -----------------------------------------------------
@@ -80,10 +106,9 @@ function sourceFiles(directory: string): string[] {
 
 const addonSrc = readFileSync('src/addon.tsx', 'utf8');
 // The runtime route id must match the manifest's single declared route id.
-// The addon may pass a string literal (`id: 'main'`) or a const reference
+// The addon may pass a string literal (`id: 'degiro-importer'`) or a const reference
 // (`id: ROUTE_ID`). Resolve a top-level `const ROUTE_ID = '...'` first, then
 // fall back to a literal in the router.add call.
-const expectedRouteId = 'main';
 const constMatch = addonSrc.match(/const\s+ROUTE_ID\s*=\s*['"]([^'"]+)['"]/);
 const routeIdLiteral = addonSrc.match(/ctx\.router\.add\(\s*\{[^}]*\bid:\s*['"]([^'"]+)['"]/s);
 let runtimeRouteId: string | undefined;
@@ -101,25 +126,28 @@ if (routeIdLiteral) {
 if (runtimeRouteId === undefined) {
   fail('src/addon.tsx must call ctx.router.add({ id: "..." })');
 }
-if (runtimeRouteId !== expectedRouteId) {
-  fail(`runtime route id "${runtimeRouteId}" must equal "${expectedRouteId}"`);
+if (runtimeRouteId !== expectedId) {
+  fail(`runtime route id "${runtimeRouteId}" must equal "${expectedId}"`);
 }
-if (!addonSrc.includes("const ROUTE_PATH = '/addon/degiro-importer'")) {
-  fail('src/addon.tsx must register the /addon/degiro-importer route');
+if (!addonSrc.includes("const ROUTE_PATH = '/addons/degiro-importer'")) {
+  fail('src/addon.tsx must register the /addons/degiro-importer route');
 }
 if (!/sidebar\.addItem\s*\(/.test(addonSrc)) {
-  fail('src/addon.tsx must register its sidebar item at runtime');
+  fail('src/addon.tsx must register its sidebar item at runtime for compatibility');
 }
-// The published 3.6.1 SDK supports only the `render` route model; the
-// `component` model is unreleased (3.6.2). Reject `component:` in source so a
-// future contributor does not adopt an API that does not exist on the targeted
-// host. Revisit when 3.6.2 ships.
+if (!/\brender\s*:/.test(addonSrc)) {
+  fail('src/addon.tsx must keep the render callback route model');
+}
+// This addon continues to use the `render` callback route model, which the
+// 3.12 SDK still supports; the host-managed `component` model is not used.
+// Reject `component:` in source so a future contributor does not mix route
+// models without a compatibility review.
 if (
   sourceFiles('src').some(
     (file) => /\.[tj]sx?$/.test(file) && /\bcomponent\s*:/.test(readFileSync(file, 'utf8')),
   )
 ) {
-  fail('source-level component route registration is unsupported on the 3.6.1 SDK (render only)');
+  fail('source-level component route registration is not used (render callback only)');
 }
 
 // --- sandbox contract: no browser storage or direct external networking -----
