@@ -11,7 +11,9 @@ version. It does not mean moving or deleting a Git tag.
    ```
 
 3. Install the verified ZIP through Wealthfolio's addon installer.
-4. Disable or remove the newer addon version if Wealthfolio requires it.
+4. Disable or remove the newer addon version if Wealthfolio requires it. Versions
+   up to 1.8.0 use the ID `degiro-importer`, so they install next to 1.9.0 and
+   later instead of replacing it; remove the newer addon yourself.
 5. Re-run a small synthetic import and review the result before using personal
    data.
 

@@ -10,7 +10,8 @@
 import type { SkipReason } from './skip-reason';
 
 /**
- * Per-row outcome. `rowIndex` is the 1-based source-data line number.
+ * Per-row outcome. `rowIndex` is the 1-based source row number; malformed lines
+ * are numbered after the last well-formed row.
  *
  * - `activity`     — standalone row mapped 1:1 to an activity.
  * - `group-member` — row consumed into an order-id grouped activity.
@@ -32,7 +33,7 @@ export type RowOutcome =
   | { kind: 'invalid'; rowIndex: number; reason: string };
 
 export interface BatchSummary {
-  /** Number of parsed source rows accounted for. */
+  /** Number of source rows accounted for, including malformed lines. */
   sourceRowCount: number;
   /** Number of normalized activities derived. */
   activityCount: number;

@@ -1,12 +1,12 @@
 {
   "name": "wealthfolio-degiro-importer",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "type": "module",
   "description": "Wealthfolio addon for importing DEGIRO account statements",
   "engines": {
     "node": ">=22"
   },
-  "author": "shuisman; port maintained by Jacco Broere",
+  "author": "Jacco Broere; based on degiro-importer by shuisman",
   "license": "MIT",
   "packageManager": "pnpm@10.34.5",
   "keywords": [

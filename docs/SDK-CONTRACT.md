@@ -5,18 +5,23 @@ This addon targets Wealthfolio 3.12.0 and the 3.12 addon SDK contract.
 ## Host capabilities used
 
 The manifest declares `enabled: true`, the durable root route
-`contributes.routes` with id `degiro-importer` (no `path`, mounted by the host
-at `/addons/degiro-importer`), and the matching sidebar link
-`contributes.links.sidebar` (id `degiro-importer`, route `degiro-importer`,
-label `DEGIRO Import`, icon `files`, order `100`). These contributions are
+`contributes.routes` with id `degiro-statement-importer` (no `path`, mounted by
+the host at `/addons/degiro-statement-importer`), and the matching sidebar link
+`contributes.links.sidebar` (id and route `degiro-statement-importer`, label
+`DEGIRO Statement Importer`, icon `files`, order `100`). These contributions are
 ingested by the host without executing addon code.
 
 The runtime keeps `ctx.sidebar.addItem(...)` and
-`ctx.router.add({ id: 'degiro-importer', path: '/addons/degiro-importer', render })`
-for compatibility; Wealthfolio 3.12 deduplicates the durable manifest sidebar
-entry against the runtime registration. The addon uses the supported `render`
-callback route model, with cleanup of the runtime navigation item and addon
-state on disable.
+`ctx.router.add({ id, path, render })`, with id `degiro-statement-importer` and
+path `/addons/degiro-statement-importer`, for compatibility; Wealthfolio 3.12
+deduplicates the durable manifest sidebar entry against the runtime
+registration. The addon uses the supported `render` callback route model, with
+cleanup of the runtime navigation item and addon state on disable.
+
+Saved mappings, preferred exchanges, and activity metadata are stored under the
+separate, fixed namespace `degiro-importer` (`IMPORTER_ID` in
+`src/wealthfolio/types.ts`), the addon ID used up to 1.8.0. It must not follow
+the manifest ID, or data from earlier releases is no longer recognised.
 
 Other host capabilities:
 

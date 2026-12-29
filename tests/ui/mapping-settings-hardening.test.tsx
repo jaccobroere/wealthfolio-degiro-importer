@@ -18,7 +18,12 @@ import {
   renderPageToReconcile,
 } from './helpers';
 
-const LOCATION = { pathname: '/addons/degiro-importer', search: '', hash: '', params: {} };
+const LOCATION = {
+  pathname: '/addons/degiro-statement-importer',
+  search: '',
+  hash: '',
+  params: {},
+};
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

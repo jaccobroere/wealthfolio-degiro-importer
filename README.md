@@ -1,4 +1,4 @@
-# DEGIRO Importer for Wealthfolio
+# DEGIRO Statement Importer for Wealthfolio
 
 Import a DEGIRO **Account statement** CSV into Wealthfolio with a review step
 for symbols, reconciliation before writing, and duplicate-safe imports.
@@ -31,7 +31,7 @@ to a service.
    ```
 
 3. Install the verified ZIP from Wealthfolio's addon settings.
-4. Open the DEGIRO importer and follow the review steps before importing.
+4. Open **DEGIRO Statement Importer** and follow the review steps before importing.
 
 See the complete [installation guide](docs/INSTALL.md).
 
@@ -74,8 +74,9 @@ EUR charges. Cash reconciliation includes merged fees. Flatex/trading-account
 sweeps remain internal bookkeeping, not extra deposits or withdrawals.
 
 Known broker bookkeeping rows may be reported as intentionally skipped. Invalid
-or unsupported rows remain visible in the review and block an unsafe import;
-they are never silently discarded.
+or unsupported rows, and lines with missing or extra fields, remain visible in
+the review and block the import until you correct or exclude them; they are never
+silently discarded. You can do both in the review step, without editing the CSV.
 
 See [the input-format reference](docs/FORMAT.md) for the exact headers and
 supported behavior.
@@ -123,6 +124,9 @@ separate local-only release gate. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Attribution
 
-This addon is maintained as a Wealthfolio port of the DEGIRO importer. Upstream
-license, copyright, and attribution are preserved in [LICENSE](LICENSE),
+This addon is based on
+[shuisman/degiro-importer](https://github.com/shuisman/degiro-importer) v1.0.1
+by shuisman. It is a separate addon with its own ID and release history, not a
+newer version of the original, which has its own releases. The original license,
+copyright, and attribution are preserved in [LICENSE](LICENSE),
 [NOTICE.md](NOTICE.md), and [UPSTREAM.md](UPSTREAM.md).

@@ -290,7 +290,13 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   // `RowEditor` defers the call, so typing is not blocked by it.
   const predictRowOutcome = useCallback(
     (rowIndex: number, candidate: RowOverride | null) =>
-      previewRowOutcome(parsed?.rows ?? [], overrides, rowIndex, candidate),
+      previewRowOutcome(
+        parsed?.rows ?? [],
+        overrides,
+        rowIndex,
+        candidate,
+        parsed?.structuralErrors,
+      ),
     [parsed, overrides],
   );
 
@@ -298,6 +304,10 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   const reviewRows = useMemo(() => buildReviewRows(state), [state]);
   const sourceRows = useMemo(
     () => new Map((parsed?.rows ?? []).map((r) => [r.rowIndex, r])),
+    [parsed],
+  );
+  const malformedLines = useMemo(
+    () => new Map((parsed?.structuralErrors ?? []).map((e) => [e.row.rowIndex, e])),
     [parsed],
   );
   const conservation = useMemo(() => computeConservation(state), [state]);
@@ -900,7 +910,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     <div className="degiro-importer max-w-4xl mx-auto p-6 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold">DEGIRO Importer</h1>
+          <h1 className="text-xl font-bold">DEGIRO Statement Importer</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Import DEGIRO account-statement CSV exports with symbol review and duplicate-safe
             writes.
@@ -1010,6 +1020,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           filters={state.filters}
           onFiltersChange={(f) => dispatch({ type: 'SET_FILTERS', filters: f })}
           sourceRows={sourceRows}
+          malformedLines={malformedLines}
           overrides={state.overrides}
           onOverrideChange={(rowIndex: number, override: RowOverride | null) =>
             dispatch({ type: 'SET_ROW_OVERRIDE', rowIndex, override })

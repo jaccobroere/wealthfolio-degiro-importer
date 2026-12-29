@@ -36,7 +36,7 @@ export function parseAndMap(content: string, overrides: RowOverrides = {}): Pipe
  * stacked on top of a previous edit.
  */
 export function mapParsed(parsed: ParsedCsv, overrides: RowOverrides = {}): PipelineResult {
-  const batch = buildBatch(parsed.rows, overrides);
+  const batch = buildBatch(parsed.rows, overrides, parsed.structuralErrors);
   const reconciliation = reconcile(batch);
   return { parsed, batch, reconciliation };
 }
