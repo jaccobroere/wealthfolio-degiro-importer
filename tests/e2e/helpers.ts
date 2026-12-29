@@ -197,6 +197,12 @@ export async function prepareHost(page: Page): Promise<void> {
   await page.getByRole('option', { name: 'European Euro (EUR)' }).click();
   await page.getByRole('button', { name: 'Add Account' }).click();
   await expect(page.getByText(accountName).last()).toBeVisible();
+
+  // On the add-on page the update dialog can mount at any later moment, so
+  // close it whenever it gets in the way of an action.
+  await page.addLocatorHandler(page.getByRole('button', { name: 'Close dialog' }), (close) =>
+    close.click(),
+  );
 }
 
 /** Upload the synthetic cash fixture and advance it to explicit import confirmation. */
