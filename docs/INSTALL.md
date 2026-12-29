@@ -17,6 +17,21 @@ shasum -a 256 -c SHA256SUMS
 Continue only when the command reports a match. In Wealthfolio, open the addon
 installer/settings, choose the verified ZIP, and enable the addon.
 
+## Upgrade from 1.8.0 or earlier
+
+The addon ID changed in 1.9.0 from `degiro-importer` to
+`degiro-statement-importer`, so Wealthfolio installs it next to the older version
+instead of updating it.
+
+1. Install and enable the new addon as described above.
+2. Open **DEGIRO Statement Importer**, open **Mappings & settings**, and choose
+   your account to check that your remembered mappings are there.
+3. Remove the old **DEGIRO Importer** addon.
+
+Mappings and preferred exchanges are stored per Wealthfolio account, not inside
+the addon, and both versions read the same entries. Activities imported by the
+older version are still recognized when you import again.
+
 ## Import a statement
 
 1. Open **DEGIRO Statement Importer** from the Wealthfolio addon navigation.
