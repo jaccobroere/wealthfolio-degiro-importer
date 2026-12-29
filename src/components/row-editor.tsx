@@ -30,7 +30,7 @@ import type { RowPreview } from '../validation/preview-row';
 export interface RowEditorProps {
   /** The pristine parsed source row. */
   row: DegiroRow;
-  /** Set when `row` was recovered from a line with too few fields. */
+  /** Set when `row` was recovered from a line with missing or extra fields. */
   malformed?: StructuralError | undefined;
   /** The reviewer's current decision for this row, if any. */
   override: RowOverride | undefined;
@@ -125,8 +125,9 @@ export function RowEditor({
       {malformed ? (
         <div className="space-y-1 text-xs">
           <p className="text-muted-foreground">
-            This line has {malformed.fieldCount} of 12 fields. Correct its values here, or ignore it
-            if it holds no transaction. You do not need to edit your file. The line as exported:
+            This line has {malformed.fieldCount} fields; 12 are expected. Correct its values here,
+            or ignore it if it holds no transaction. You do not need to edit your file. The line as
+            exported:
           </p>
           <pre
             className="max-h-24 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-background p-2 font-mono"

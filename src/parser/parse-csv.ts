@@ -92,14 +92,16 @@ function toRow(fields: string[], rowIndex: number): DegiroRow {
  */
 function toPartialRow(fields: string[], rowIndex: number): DegiroRow {
   const row = toRow(fields, rowIndex);
+  // Extra values shift the last columns, so the order id could be another value.
+  if (fields.length > FIELD_COUNT) row.orderId = '';
   if (/^[A-Z]{3}$/.test(row.balanceCurrency)) return row;
   return { ...row, changeAmountRaw: '', balanceCurrency: '', balanceAmountRaw: '' };
 }
 
 /**
  * Parse DEGIRO account-statement CSV text into typed rows. Throws
- * `DegiroCsvError` if the header is missing or unrecognized. Short/malformed
- * data lines are returned as `structuralErrors` rather than thrown, so the batch
+ * `DegiroCsvError` if the header is missing or unrecognized. Malformed data
+ * lines (missing or extra fields) are returned as `structuralErrors` rather than thrown, so the batch
  * can account for them as `invalid` outcomes.
  */
 export function parseDegiroCsv(content: string): ParsedCsv {
@@ -129,7 +131,10 @@ export function parseDegiroCsv(content: string): ParsedCsv {
   // privacy-safe for provenance/fingerprints.
   function addRecord(fields: string[], lineNumber: number): void {
     if (isBlank(fields)) return;
-    if (fields.length >= FIELD_COUNT) {
+    // More fields than the header means the columns may be shifted, for example by
+    // an unquoted decimal comma. That holds even when the last field is empty,
+    // because the order id often is.
+    if (fields.length >= FIELD_COUNT && fields.length <= header.length) {
       rows.push(toRow(fields, rows.length + 1));
       return;
     }

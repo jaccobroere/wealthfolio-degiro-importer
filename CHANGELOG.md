@@ -6,7 +6,7 @@ notes live under [`docs/releases/`](docs/releases/).
 ## 1.9.0 — 2026-12-29
 
 - Changed: the addon now has its own ID, `degiro-statement-importer`, and is named **DEGIRO Statement Importer**. It no longer replaces shuisman's `degiro-importer` when installed. Because the ID changed, 1.9.0 installs alongside version 1.8.0 or earlier instead of updating it: install the new addon, then remove the old one. Remembered mappings, preferred exchanges, and duplicate detection keep working.
-- Fixed: CSV lines with fewer than 12 fields are now listed in the review step with their line number, field count, and reason. They count as invalid rows and block the import until you correct or ignore them in the review step, without editing the CSV; previously they were left out without notice.
+- Fixed: CSV lines with fewer than 12 fields, or with more fields than the header, are now listed in the review step with their line number, field count, and reason. They count as invalid rows and block the import until you correct or ignore them in the review step, without editing the CSV; previously short lines were left out and extra fields were ignored without notice.
 - Fixed: an unclosed quote in one line no longer takes the lines after it with it.
 - Changed: attribution now states plainly that this is a separate addon based on shuisman/degiro-importer.
 

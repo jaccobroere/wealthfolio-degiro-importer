@@ -53,7 +53,7 @@ reviewing mappings. Re-import checks run before the final write.
 - Keep the original exported CSV unchanged and export it again if the header
   does not match the [supported format](FORMAT.md).
 - Resolve every unknown instrument and unsupported row shown by the review.
-- A row marked **Line N** has too few fields. Expand it to see the line as
+- A row marked **Line N** has missing or extra fields. Expand it to see the line as
   exported, then choose **Edit values** and **Apply** to correct it, or **Ignore
   row** if it holds no transaction. You do not need to edit the CSV.
 - If the checksum does not match, download the release assets again.

@@ -17,7 +17,7 @@
  *    INTEREST/FEE/CREDIT                 → standalone activity (or zero-amount skip).
  *  - anything else                       → unsupported (blocks the batch).
  *
- * Malformed lines (too few fields to be a row) are `invalid` until the reviewer
+ * Malformed lines (missing or extra fields) are `invalid` until the reviewer
  * ignores them or confirms their values with an edit.
  *
  * Reviewer overrides are applied first: an ignored row short-circuits to a

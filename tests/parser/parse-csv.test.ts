@@ -115,6 +115,30 @@ describe('parseDegiroCsv', () => {
       expect(parseDegiroCsv(csv).structuralErrors.map((e) => e.lineNumber)).toEqual([3]);
     });
 
+    it('reports lines with more fields than the header, even when the last is empty', () => {
+      const shifted = '02-01-2026,09:00,02-01-2026,,,iDEAL storting,,EUR,1,20,EUR,"10,00",';
+      const { rows, structuralErrors } = parseDegiroCsv(
+        [HEADER, shifted, `${shifted}order-1`].join('\n'),
+      );
+      expect(rows).toEqual([]);
+      expect(structuralErrors.map((e) => e.reason)).toEqual([
+        'expected 12 fields, got 13',
+        'expected 12 fields, got 13',
+      ]);
+      // Neither the split amount nor a shifted order id is offered.
+      for (const { row } of structuralErrors) {
+        expect(row).toMatchObject({ changeAmountRaw: '', orderId: '' });
+      }
+    });
+
+    it('accepts extra empty columns that the header has too', () => {
+      const { rows, structuralErrors } = parseDegiroCsv(
+        [`${HEADER},,`, `${deposit('02')},,`].join('\n'),
+      );
+      expect(rows).toHaveLength(1);
+      expect(structuralErrors).toEqual([]);
+    });
+
     it('does not renumber the well-formed rows around a malformed line', () => {
       const clean = parseDegiroCsv([HEADER, deposit('02'), deposit('03')].join('\n'));
       const broken = parseDegiroCsv(
