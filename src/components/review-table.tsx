@@ -19,6 +19,7 @@ import type { DegiroRow } from '../domain/degiro-row';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
 import { RowEditor } from './row-editor';
 import { SecurityLabel } from './security-label';
+import type { StructuralError } from '../parser/parse-csv';
 import type { RowPreview } from '../validation/preview-row';
 
 export interface ReviewTableProps {
@@ -26,6 +27,8 @@ export interface ReviewTableProps {
   filters: ReviewFilters;
   /** Pristine parsed source rows, keyed by source row number. */
   sourceRows: ReadonlyMap<number, DegiroRow>;
+  /** Malformed lines, keyed by the row number they are accounted under. */
+  malformedLines: ReadonlyMap<number, StructuralError>;
   /** Active reviewer decisions. */
   overrides: RowOverrides;
   /** Set (or clear, with `null`) the decision for one source row. */
@@ -70,6 +73,7 @@ export function ReviewTable({
   rows,
   filters,
   sourceRows,
+  malformedLines,
   overrides,
   onOverrideChange,
   predict,
@@ -110,6 +114,12 @@ export function ReviewTable({
             ) : null}
             {filtered.map((r, i) => {
               const key = r.sourceRowNumbers.join(',');
+              const label = r.sourceRowNumbers
+                .map((n) => {
+                  const line = malformedLines.get(n);
+                  return line ? `Line ${line.lineNumber}` : n;
+                })
+                .join(',');
               const isOpen = expanded === key;
               const blocking = r.category === 'requires-review' || r.category === 'fatal-invalid';
               return [
@@ -125,7 +135,7 @@ export function ReviewTable({
                       className="h-7 w-7 p-0"
                       onClick={() => setExpanded(isOpen ? null : key)}
                       aria-expanded={isOpen}
-                      aria-label={`Reviewer actions for source row ${key}`}
+                      aria-label={`Reviewer actions for source row ${label}`}
                       data-testid={`review-expand-${i}`}
                     >
                       {isOpen ? (
@@ -135,7 +145,7 @@ export function ReviewTable({
                       )}
                     </Button>
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{key}</TableCell>
+                  <TableCell className="font-mono text-xs">{label}</TableCell>
                   <TableCell>
                     <Badge
                       variant={CATEGORY_VARIANT[r.category]}
@@ -199,7 +209,8 @@ export function ReviewTable({
                     <TableCell colSpan={COLUMN_COUNT} className="bg-muted/20">
                       <div className="space-y-2">
                         {r.sourceRowNumbers.map((n) => {
-                          const source = sourceRows.get(n);
+                          const malformed = malformedLines.get(n);
+                          const source = malformed?.row ?? sourceRows.get(n);
                           return source ? (
                             <RowEditor
                               // Remount when the decision changes from outside
@@ -207,6 +218,7 @@ export function ReviewTable({
                               // be applied on top of the reset.
                               key={`${n}-${overrides[n]?.kind ?? 'none'}`}
                               row={source}
+                              malformed={malformed}
                               override={overrides[n]}
                               onChange={onOverrideChange}
                               predict={predict}

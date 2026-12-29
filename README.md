@@ -74,8 +74,9 @@ EUR charges. Cash reconciliation includes merged fees. Flatex/trading-account
 sweeps remain internal bookkeeping, not extra deposits or withdrawals.
 
 Known broker bookkeeping rows may be reported as intentionally skipped. Invalid
-or unsupported rows remain visible in the review and block an unsafe import;
-they are never silently discarded.
+or unsupported rows, and lines with fewer than twelve fields, remain visible in
+the review and block the import until you correct or exclude them; they are never
+silently discarded. You can do both in the review step, without editing the CSV.
 
 See [the input-format reference](docs/FORMAT.md) for the exact headers and
 supported behavior.

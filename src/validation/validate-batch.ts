@@ -17,12 +17,16 @@
  *    INTEREST/FEE/CREDIT                 → standalone activity (or zero-amount skip).
  *  - anything else                       → unsupported (blocks the batch).
  *
+ * Malformed lines (too few fields to be a row) are `invalid` until the reviewer
+ * ignores them or confirms their values with an edit.
+ *
  * Reviewer overrides are applied first: an ignored row short-circuits to a
  * `user-ignored` known-skip, and an edited row continues through every rule
  * above with its patched values.
  */
 
 import type { DegiroRow } from '../domain/degiro-row';
+import type { StructuralError } from '../parser/parse-csv';
 import type { ActivityDraft } from '../domain/activity-draft';
 import type { BatchOutcome, BatchSummary, RowOutcome } from '../domain/import-outcome';
 import type { SkipReason } from '../domain/skip-reason';
@@ -55,10 +59,15 @@ function isGroupable(
 }
 
 /**
- * Produce a fully-accounted batch outcome from parsed rows. `activities` are in
- * deterministic chronological order; `outcomes` are in source-row order.
+ * Produce a fully-accounted batch outcome from parsed rows and malformed lines.
+ * `activities` are in deterministic chronological order; `outcomes` are in
+ * source-row order.
  */
-export function buildBatch(rows: DegiroRow[], overrides: RowOverrides = {}): BatchOutcome {
+export function buildBatch(
+  rows: DegiroRow[],
+  overrides: RowOverrides = {},
+  structuralErrors: readonly StructuralError[] = [],
+): BatchOutcome {
   const outcomes: RowOutcome[] = [];
   const activities: ActivityDraft[] = [];
 
@@ -81,6 +90,31 @@ export function buildBatch(rows: DegiroRow[], overrides: RowOverrides = {}): Bat
       continue;
     }
     effectiveRows.push(row);
+  }
+  for (const { row, reason } of structuralErrors) {
+    const { rowIndex } = row;
+    const override = overrides[rowIndex];
+    if (override?.kind === 'ignore') {
+      outcomes.push({ kind: 'known-skip', rowIndex, reason: 'user-ignored' });
+      continue;
+    }
+    if (override?.kind !== 'edit') {
+      outcomes.push({ kind: 'invalid', rowIndex, reason });
+      continue;
+    }
+    // Even an edit without changes counts: it confirms the values shown.
+    const corrected = applyRowPatch(row, override.patch);
+    if (corrected.changeCurrency.trim() === '' || corrected.changeAmountRaw.trim() === '') {
+      outcomes.push({
+        kind: 'invalid',
+        rowIndex,
+        reason: 'change currency and change amount are required',
+      });
+      continue;
+    }
+    editedRowIndices.add(rowIndex);
+    if (row.orderId !== '') touchedOrderIds.add(row.orderId);
+    effectiveRows.push(corrected);
   }
 
   // 1) Structural per-row validation.
@@ -264,7 +298,7 @@ export function buildBatch(rows: DegiroRow[], overrides: RowOverrides = {}): Bat
   annotateEditedActivities(activities, editedRowIndices);
   annotateChangedGroups(activities, touchedOrderIds);
 
-  const summary = summarize(rows.length, outcomes, activities);
+  const summary = summarize(rows.length + structuralErrors.length, outcomes, activities);
   return { outcomes, activities, summary };
 }
 

@@ -290,7 +290,13 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   // `RowEditor` defers the call, so typing is not blocked by it.
   const predictRowOutcome = useCallback(
     (rowIndex: number, candidate: RowOverride | null) =>
-      previewRowOutcome(parsed?.rows ?? [], overrides, rowIndex, candidate),
+      previewRowOutcome(
+        parsed?.rows ?? [],
+        overrides,
+        rowIndex,
+        candidate,
+        parsed?.structuralErrors,
+      ),
     [parsed, overrides],
   );
 
@@ -298,6 +304,10 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
   const reviewRows = useMemo(() => buildReviewRows(state), [state]);
   const sourceRows = useMemo(
     () => new Map((parsed?.rows ?? []).map((r) => [r.rowIndex, r])),
+    [parsed],
+  );
+  const malformedLines = useMemo(
+    () => new Map((parsed?.structuralErrors ?? []).map((e) => [e.row.rowIndex, e])),
     [parsed],
   );
   const conservation = useMemo(() => computeConservation(state), [state]);
@@ -1010,6 +1020,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
           filters={state.filters}
           onFiltersChange={(f) => dispatch({ type: 'SET_FILTERS', filters: f })}
           sourceRows={sourceRows}
+          malformedLines={malformedLines}
           overrides={state.overrides}
           onOverrideChange={(rowIndex: number, override: RowOverride | null) =>
             dispatch({ type: 'SET_ROW_OVERRIDE', rowIndex, override })

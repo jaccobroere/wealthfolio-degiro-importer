@@ -13,6 +13,7 @@ import { ReviewTable } from './review-table';
 import type { ReviewRow, ReviewFilters } from '../state/import-state';
 import type { DegiroRow } from '../domain/degiro-row';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
+import type { StructuralError } from '../parser/parse-csv';
 import type { RowPreview } from '../validation/preview-row';
 
 export interface ReviewStepProps {
@@ -21,6 +22,8 @@ export interface ReviewStepProps {
   onFiltersChange: (filters: Partial<ReviewFilters>) => void;
   /** Pristine parsed source rows, keyed by source row number. */
   sourceRows: ReadonlyMap<number, DegiroRow>;
+  /** Malformed lines, keyed by the row number they are accounted under. */
+  malformedLines: ReadonlyMap<number, StructuralError>;
   /** Active reviewer decisions. */
   overrides: RowOverrides;
   /** Set (or clear, with `null`) the decision for one source row. */
@@ -53,6 +56,7 @@ export function ReviewStep({
   filters,
   onFiltersChange,
   sourceRows,
+  malformedLines,
   overrides,
   onOverrideChange,
   onClearOverrides,
@@ -153,6 +157,7 @@ export function ReviewStep({
         rows={rows}
         filters={filters}
         sourceRows={sourceRows}
+        malformedLines={malformedLines}
         overrides={overrides}
         onOverrideChange={onOverrideChange}
         predict={predict}

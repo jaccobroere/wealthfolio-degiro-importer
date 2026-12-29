@@ -71,7 +71,7 @@ export type SymbolResolution =
 
 /** Upload-step summary (privacy-safe: counts + date range only). */
 export interface UploadSummary {
-  /** Number of parsed data rows. */
+  /** Number of data rows, including malformed lines. */
   rowCount: number;
   /** Number of normalized activities before account or symbol mapping. */
   activityCount: number;
@@ -574,8 +574,14 @@ export function buildReviewRows(state: ImportState): ReviewRow[] {
     }
   }
 
-  // Sort by first source row number for stable display.
-  rows.sort((a, b) => a.sourceRowNumbers[0] - b.sourceRowNumbers[0]);
+  // Sort by first source row number for stable display. A malformed line sits
+  // right after the row it follows in the file.
+  const malformedPositions = new Map(
+    pipeline.parsed.structuralErrors.map((e) => [e.row.rowIndex, e.precedingRowIndex + 0.5]),
+  );
+  const position = (r: ReviewRow) =>
+    Math.min(...r.sourceRowNumbers.map((n) => malformedPositions.get(n) ?? n));
+  rows.sort((a, b) => position(a) - position(b));
   return rows;
 }
 

@@ -15,6 +15,7 @@
 
 import { buildBatch } from './validate-batch';
 import type { DegiroRow } from '../domain/degiro-row';
+import type { StructuralError } from '../parser/parse-csv';
 import type { RowOutcome } from '../domain/import-outcome';
 import type { ActivityDraft } from '../domain/activity-draft';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
@@ -36,12 +37,13 @@ export function previewRowOutcome(
   overrides: RowOverrides,
   rowIndex: number,
   candidate: RowOverride | null,
+  structuralErrors: readonly StructuralError[] = [],
 ): RowPreview {
   const merged: Record<number, RowOverride> = { ...overrides };
   if (candidate) merged[rowIndex] = candidate;
   else delete merged[rowIndex];
 
-  const batch = buildBatch([...rows], merged);
+  const batch = buildBatch([...rows], merged, structuralErrors);
   const outcome = batch.outcomes.find((o) => o.rowIndex === rowIndex);
   const activity =
     outcome && (outcome.kind === 'activity' || outcome.kind === 'group-member')

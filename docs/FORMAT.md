@@ -16,6 +16,12 @@ The two empty header positions are the numeric amount fields paired with the
 change and balance currencies. Header validation is strict about the schema,
 while the Dutch and English aliases are interchangeable.
 
+A data line with fewer than twelve fields is listed in the review with its line
+number in the file and its field count. It blocks the import until you correct its
+values or ignore it there. The change amount is filled in only when the balance
+currency after it is present; otherwise it may be cut off, so you enter it from
+the line shown. Blank lines are ignored.
+
 ## Numeric values
 
 DEGIRO localized values use a comma as the decimal mark and may use a period as

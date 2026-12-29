@@ -24,11 +24,14 @@ import {
   type RowOverride,
   type RowPatch,
 } from '../domain/row-override';
+import type { StructuralError } from '../parser/parse-csv';
 import type { RowPreview } from '../validation/preview-row';
 
 export interface RowEditorProps {
   /** The pristine parsed source row. */
   row: DegiroRow;
+  /** Set when `row` was recovered from a line with too few fields. */
+  malformed?: StructuralError | undefined;
   /** The reviewer's current decision for this row, if any. */
   override: RowOverride | undefined;
   /** Set (or clear, with `null`) the decision for this row. */
@@ -40,8 +43,15 @@ export interface RowEditorProps {
   predict: (rowIndex: number, candidate: RowOverride | null) => RowPreview;
 }
 
-export function RowEditor({ row, override, onChange, predict }: RowEditorProps): ReactElement {
+export function RowEditor({
+  row,
+  malformed,
+  override,
+  onChange,
+  predict,
+}: RowEditorProps): ReactElement {
   const [draft, setDraft] = useState<RowPatch | null>(null);
+  const label = malformed ? `Line ${malformed.lineNumber}` : `Row ${row.rowIndex}`;
 
   const editing = draft !== null;
   const patch = override?.kind === 'edit' ? override.patch : {};
@@ -68,7 +78,12 @@ export function RowEditor({ row, override, onChange, predict }: RowEditorProps):
   function apply(): void {
     if (!draft) return;
     const normalized = normalizePatch(row, draft);
-    onChange(row.rowIndex, normalized ? { kind: 'edit', patch: normalized } : null);
+    // Applying a malformed line unchanged is a decision too: it confirms that
+    // the values shown are right.
+    onChange(
+      row.rowIndex,
+      normalized || malformed ? { kind: 'edit', patch: normalized ?? {} } : null,
+    );
     setDraft(null);
   }
 
@@ -76,7 +91,7 @@ export function RowEditor({ row, override, onChange, predict }: RowEditorProps):
     return (
       <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/40 p-3">
         <div className="text-sm">
-          <span className="font-medium">Row {row.rowIndex} is excluded from this import.</span>
+          <span className="font-medium">{label} is excluded from this import.</span>
           <span className="text-muted-foreground ml-1">
             It stays counted as a skip so every source row is still accounted for.
           </span>
@@ -97,7 +112,7 @@ export function RowEditor({ row, override, onChange, predict }: RowEditorProps):
   return (
     <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-        <span className="font-mono text-xs text-muted-foreground">Row {row.rowIndex}</span>
+        <span className="font-mono text-xs text-muted-foreground">{label}</span>
         <span className="font-medium">{effectiveRow.description || '(no description)'}</span>
         <span className="text-muted-foreground font-mono text-xs">
           {effectiveRow.date} {effectiveRow.time}
@@ -106,6 +121,21 @@ export function RowEditor({ row, override, onChange, predict }: RowEditorProps):
             : ''}
         </span>
       </div>
+
+      {malformed ? (
+        <div className="space-y-1 text-xs">
+          <p className="text-muted-foreground">
+            This line has {malformed.fieldCount} of 12 fields. Correct its values here, or ignore it
+            if it holds no transaction. You do not need to edit your file. The line as exported:
+          </p>
+          <pre
+            className="max-h-24 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-background p-2 font-mono"
+            data-testid={`malformed-text-${malformed.lineNumber}`}
+          >
+            {malformed.text}
+          </pre>
+        </div>
+      ) : null}
 
       <p
         className={`text-xs ${
@@ -184,7 +214,9 @@ export function RowEditor({ row, override, onChange, predict }: RowEditorProps):
           ) : null}
           {override?.kind === 'edit' ? (
             <span className="text-xs text-warning">
-              Edited: {Object.keys(override.patch).map(labelOf).join(', ')}
+              {Object.keys(override.patch).length > 0
+                ? `Edited: ${Object.keys(override.patch).map(labelOf).join(', ')}`
+                : 'Accepted as shown'}
             </span>
           ) : null}
         </div>
