@@ -1,12 +1,12 @@
 {
-  "id": "degiro-importer",
-  "name": "DEGIRO Importer",
+  "id": "degiro-statement-importer",
+  "name": "DEGIRO Statement Importer",
   "version": "1.8.0",
   "sdkVersion": "3.12.0",
   "minWealthfolioVersion": "3.12.0",
   "enabled": true,
   "description": "Import account statements from DEGIRO. Supports buys, sells, dividends, taxes, deposits, withdrawals, fees and interest, with explicit symbol review and duplicate-safe imports.",
-  "author": "shuisman; port maintained by Jacco Broere",
+  "author": "Jacco Broere; based on degiro-importer by shuisman",
   "main": "dist/addon.js",
   "homepage": "https://github.com/jaccobroere/wealthfolio-degiro-importer#readme",
   "repository": "https://github.com/jaccobroere/wealthfolio-degiro-importer",
@@ -15,15 +15,15 @@
   "contributes": {
     "routes": [
       {
-        "id": "degiro-importer"
+        "id": "degiro-statement-importer"
       }
     ],
     "links": {
       "sidebar": [
         {
-          "id": "degiro-importer",
-          "route": "degiro-importer",
-          "label": "DEGIRO Import",
+          "id": "degiro-statement-importer",
+          "route": "degiro-statement-importer",
+          "label": "DEGIRO Statement Importer",
           "icon": "files",
           "order": 100
         }

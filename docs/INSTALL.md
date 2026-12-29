@@ -1,4 +1,4 @@
-# Install and use the DEGIRO importer
+# Install and use DEGIRO Statement Importer
 
 ## Before you start
 
@@ -19,7 +19,7 @@ installer/settings, choose the verified ZIP, and enable the addon.
 
 ## Import a statement
 
-1. Open the DEGIRO importer from the Wealthfolio addon navigation.
+1. Open **DEGIRO Statement Importer** from the Wealthfolio addon navigation.
 2. Choose the DEGIRO Account statement CSV.
 3. Choose the destination Wealthfolio account.
 4. Review instrument mappings. Search results are suggestions, not automatic

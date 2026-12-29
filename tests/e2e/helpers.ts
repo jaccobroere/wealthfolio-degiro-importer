@@ -180,7 +180,7 @@ export async function prepareHost(page: Page): Promise<void> {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), install.click()]);
   await chooser.setFiles(addonZip);
   await page.getByRole('button', { name: 'Approve & Install' }).click();
-  await expect(page.getByRole('link', { name: 'DEGIRO Import' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'DEGIRO Statement Importer' })).toBeVisible();
 
   await page.goto('/settings/accounts');
   // The v3.6.2 update dialog re-appears on every navigation. Dismiss it
@@ -201,9 +201,9 @@ export async function prepareHost(page: Page): Promise<void> {
 
 /** Upload the synthetic cash fixture and advance it to explicit import confirmation. */
 export async function prepareCashImport(page: Page): Promise<FrameLocator> {
-  await page.goto('/addons/degiro-importer');
+  await page.goto('/addons/degiro-statement-importer');
   const frame = page.frameLocator('iframe');
-  await expect(frame.getByRole('heading', { name: 'DEGIRO Importer' })).toBeVisible();
+  await expect(frame.getByRole('heading', { name: 'DEGIRO Statement Importer' })).toBeVisible();
   await frame.getByTestId('file-input').setInputFiles(cashFixture);
   await frame.getByTestId('account-select-trigger').click();
   await frame.getByText(`${accountName} (EUR)`).first().click();
@@ -221,9 +221,9 @@ export function getLargeBatchFixturePath(): string {
 
 /** Upload the 250-row large-batch fixture and advance it to explicit import confirmation. */
 export async function prepareLargeBatchImport(page: Page): Promise<FrameLocator> {
-  await page.goto('/addons/degiro-importer');
+  await page.goto('/addons/degiro-statement-importer');
   const frame = page.frameLocator('iframe');
-  await expect(frame.getByRole('heading', { name: 'DEGIRO Importer' })).toBeVisible();
+  await expect(frame.getByRole('heading', { name: 'DEGIRO Statement Importer' })).toBeVisible();
   await frame.getByTestId('file-input').setInputFiles(largeBatchFixture);
   await frame.getByTestId('account-select-trigger').click();
   await frame.getByText(`${accountName} (EUR)`).first().click();

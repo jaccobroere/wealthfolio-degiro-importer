@@ -47,7 +47,12 @@ const XSTU_OLD = {
   providerSymbol: 'IE000J80JTL1',
 } as unknown as SymbolSearchResult;
 
-const LOCATION = { pathname: '/addons/degiro-importer', search: '', hash: '', params: {} };
+const LOCATION = {
+  pathname: '/addons/degiro-statement-importer',
+  search: '',
+  hash: '',
+  params: {},
+};
 
 function renderPage(host: ReturnType<typeof createFakeHost>) {
   installPointerCaptureMock();

@@ -21,7 +21,7 @@ const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
   version: string;
   peerDependencies: Record<string, string>;
 };
-const expectedId = 'degiro-importer';
+const expectedId = 'degiro-statement-importer';
 const expectedPermissions: Record<string, string[]> = {
   accounts: ['getAll'],
   // `saveMany` only seeds one activity per security Wealthfolio does not know
@@ -63,7 +63,7 @@ if (sidebarLinks.length !== 1) fail('contributes.links.sidebar must declare exac
 const expectedSidebarLink = {
   id: expectedId,
   route: expectedId,
-  label: 'DEGIRO Import',
+  label: 'DEGIRO Statement Importer',
   icon: 'files',
   order: 100,
 };
@@ -106,7 +106,7 @@ function sourceFiles(directory: string): string[] {
 
 const addonSrc = readFileSync('src/addon.tsx', 'utf8');
 // The runtime route id must match the manifest's single declared route id.
-// The addon may pass a string literal (`id: 'degiro-importer'`) or a const reference
+// The addon may pass a string literal (`id: 'degiro-statement-importer'`) or a const reference
 // (`id: ROUTE_ID`). Resolve a top-level `const ROUTE_ID = '...'` first, then
 // fall back to a literal in the router.add call.
 const constMatch = addonSrc.match(/const\s+ROUTE_ID\s*=\s*['"]([^'"]+)['"]/);
@@ -129,8 +129,8 @@ if (runtimeRouteId === undefined) {
 if (runtimeRouteId !== expectedId) {
   fail(`runtime route id "${runtimeRouteId}" must equal "${expectedId}"`);
 }
-if (!addonSrc.includes("const ROUTE_PATH = '/addons/degiro-importer'")) {
-  fail('src/addon.tsx must register the /addons/degiro-importer route');
+if (!addonSrc.includes("const ROUTE_PATH = '/addons/degiro-statement-importer'")) {
+  fail('src/addon.tsx must register the /addons/degiro-statement-importer route');
 }
 if (!/sidebar\.addItem\s*\(/.test(addonSrc)) {
   fail('src/addon.tsx must register its sidebar item at runtime for compatibility');

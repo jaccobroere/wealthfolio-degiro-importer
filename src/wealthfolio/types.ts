@@ -8,8 +8,17 @@
 import type { ActivityImport, AssetResolutionInput } from '@wealthfolio/addon-sdk';
 import { version } from '../../package.json';
 
-/** Add-on id as declared in `manifest.json`. Used to isolate this add-on's
- * metadata entries from other importers' entries on the same account. */
+/**
+ * Persisted namespace of this add-on's data. Isolates its metadata and mapping
+ * entries from other importers' entries on the same account.
+ *
+ * Deliberately NOT the manifest id: releases up to 1.8.0 used
+ * `degiro-importer` for both, and this value is stored in users' databases (the
+ * `importerId` of imported activities, the import-mapping context kind, and the
+ * `degiro-importer::` keys of saved symbol mappings and preferred exchanges).
+ * Changing it would orphan those mappings and stop re-imports from recognising
+ * earlier activities by their source identity.
+ */
 export const IMPORTER_ID = 'degiro-importer';
 
 /** Add-on version, recorded in metadata for forward-compatibility. */
@@ -32,7 +41,7 @@ export const SOURCE_TYPE = 'degiro-account-statement-csv';
 export interface ActivityMetadataV1 {
   /** Schema version of this metadata object. */
   metadataVersion: 1;
-  /** This add-on's manifest id. Used to filter `getAll()` results. */
+  /** Persisted `IMPORTER_ID`. Used to filter `getAll()` results. */
   importerId: string;
   /** This add-on's version at import time. */
   importerVersion: string;

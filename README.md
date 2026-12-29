@@ -1,4 +1,4 @@
-# DEGIRO Importer for Wealthfolio
+# DEGIRO Statement Importer for Wealthfolio
 
 Import a DEGIRO **Account statement** CSV into Wealthfolio with a review step
 for symbols, reconciliation before writing, and duplicate-safe imports.
@@ -31,7 +31,7 @@ to a service.
    ```
 
 3. Install the verified ZIP from Wealthfolio's addon settings.
-4. Open the DEGIRO importer and follow the review steps before importing.
+4. Open **DEGIRO Statement Importer** and follow the review steps before importing.
 
 See the complete [installation guide](docs/INSTALL.md).
 
@@ -123,6 +123,9 @@ separate local-only release gate. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Attribution
 
-This addon is maintained as a Wealthfolio port of the DEGIRO importer. Upstream
-license, copyright, and attribution are preserved in [LICENSE](LICENSE),
+This addon is based on
+[shuisman/degiro-importer](https://github.com/shuisman/degiro-importer) v1.0.1
+by shuisman. It is a separate addon with its own ID and release history, not a
+newer version of the original, which has its own releases. The original license,
+copyright, and attribution are preserved in [LICENSE](LICENSE),
 [NOTICE.md](NOTICE.md), and [UPSTREAM.md](UPSTREAM.md).

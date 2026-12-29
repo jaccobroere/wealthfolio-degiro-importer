@@ -2,8 +2,8 @@
  * Wealthfolio 3.12 sandbox addon entry.
  *
  * Targets the published `@wealthfolio/addon-sdk` 3.12.0. The manifest declares
- * the durable root route (`contributes.routes` id `degiro-importer`, mounted by
- * the host under `/addons/<addon-id>`) and its sidebar link
+ * the durable root route (`contributes.routes` id `degiro-statement-importer`,
+ * mounted by the host under `/addons/<addon-id>`) and its sidebar link
  * (`contributes.links.sidebar`). The host keeps that route and sidebar entry
  * available without executing addon code.
  *
@@ -34,9 +34,9 @@ import type { AddonContext, AddonRouteRenderContext } from '@wealthfolio/addon-s
 
 import { ImporterPage } from './pages/importer-page';
 
-const ROUTE_ID = 'degiro-importer';
+const ROUTE_ID = 'degiro-statement-importer';
 /** Modern host namespace: `/addons/<addon-id>` with the manifest root route. */
-const ROUTE_PATH = '/addons/degiro-importer';
+const ROUTE_PATH = '/addons/degiro-statement-importer';
 
 export function enable(ctx: AddonContext): void {
   // Function-local per-enable state. Each `enable` starts fresh, so no
@@ -45,8 +45,8 @@ export function enable(ctx: AddonContext): void {
   let root: Root | null = null;
   let sidebarRemoved = false;
   const sidebarItem = ctx.sidebar.addItem({
-    id: 'degiro-importer',
-    label: 'DEGIRO Import',
+    id: 'degiro-statement-importer',
+    label: 'DEGIRO Statement Importer',
     icon: 'files',
     route: ROUTE_PATH,
     order: 100,

@@ -3,7 +3,7 @@
  *
  * Verifies the documented SDK contract from `docs/SDK-CONTRACT.md`:
  *  1. `enable(ctx)` registers the Wealthfolio 3.12 runtime sidebar item and
- *     exactly one route at the modern `/addons/degiro-importer` path.
+ *     exactly one route at the modern `/addons/degiro-statement-importer` path.
  *  2. Multiple `render({ root, location })` calls invoke `createRoot` exactly
  *     once and reuse the same root.
  *  3. The undocumented `onRendered` host acknowledgement is called after each
@@ -66,7 +66,7 @@ function createFakeCtx(): FakeCtx {
 }
 
 const fakeLocation: AddonRouteLocation = {
-  pathname: '/addons/degiro-importer',
+  pathname: '/addons/degiro-statement-importer',
   search: '',
   hash: '',
   params: {},
@@ -96,16 +96,16 @@ describe('addon sandbox lifecycle (3.12 render model)', () => {
 
   it('registers the sidebar item and exactly one route', () => {
     expect(ctx.sidebar.addItem).toHaveBeenCalledWith({
-      id: 'degiro-importer',
-      label: 'DEGIRO Import',
+      id: 'degiro-statement-importer',
+      label: 'DEGIRO Statement Importer',
       icon: 'files',
-      route: '/addons/degiro-importer',
+      route: '/addons/degiro-statement-importer',
       order: 100,
     });
     expect(ctx.router.add).toHaveBeenCalledTimes(1);
     expect(routeConfig).toBeDefined();
-    expect(routeConfig!.id).toBe('degiro-importer');
-    expect(routeConfig!.path).toBe('/addons/degiro-importer');
+    expect(routeConfig!.id).toBe('degiro-statement-importer');
+    expect(routeConfig!.path).toBe('/addons/degiro-statement-importer');
     expect(typeof routeConfig!.render).toBe('function');
   });
 
@@ -172,11 +172,11 @@ describe('addon static contract', () => {
     const literal = addonSrc.match(/ctx\.router\.add\(\s*\{[^}]*\bid:\s*['"]([^'"]+)['"]/s);
     const ref = addonSrc.match(/ctx\.router\.add\(\s*\{[^}]*\bid:\s*([A-Za-z_$][\w$]*)/s);
     const runtimeId = literal ? literal[1] : ref && constMatch ? constMatch[1] : undefined;
-    expect(runtimeId).toBe('degiro-importer');
+    expect(runtimeId).toBe('degiro-statement-importer');
   });
 
   it('src/addon.tsx uses the modern Wealthfolio 3.12 route namespace', () => {
-    expect(addonSrc).toMatch(/['"]\/addons\/degiro-importer['"]/);
+    expect(addonSrc).toMatch(/['"]\/addons\/degiro-statement-importer['"]/);
   });
 
   it('src/addon.tsx registers its sidebar item at runtime', () => {
@@ -187,12 +187,12 @@ describe('addon static contract', () => {
     expect(manifest.sdkVersion).toBe('3.12.0');
     expect(manifest.minWealthfolioVersion).toBe('3.12.0');
     expect(manifest.enabled).toBe(true);
-    expect(manifest.contributes?.routes).toEqual([{ id: 'degiro-importer' }]);
+    expect(manifest.contributes?.routes).toEqual([{ id: 'degiro-statement-importer' }]);
     expect(manifest.contributes?.links?.sidebar).toEqual([
       {
-        id: 'degiro-importer',
-        route: 'degiro-importer',
-        label: 'DEGIRO Import',
+        id: 'degiro-statement-importer',
+        route: 'degiro-statement-importer',
+        label: 'DEGIRO Statement Importer',
         icon: 'files',
         order: 100,
       },

@@ -900,7 +900,7 @@ export function ImporterPage({ ctx }: ImporterPageProps): ReactElement {
     <div className="degiro-importer max-w-4xl mx-auto p-6 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold">DEGIRO Importer</h1>
+          <h1 className="text-xl font-bold">DEGIRO Statement Importer</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Import DEGIRO account-statement CSV exports with symbol review and duplicate-safe
             writes.

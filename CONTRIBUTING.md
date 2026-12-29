@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve the DEGIRO importer.
+Thanks for helping improve DEGIRO Statement Importer.
 
 Start with the [development guide](docs/DEVELOPMENT.md). It covers the supported
 toolchain, public synthetic verification, local-only acceptance, fixtures, and
